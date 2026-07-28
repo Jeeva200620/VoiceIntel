@@ -12,12 +12,13 @@
         return;
     }
 
-    // Intercept fetch calls to inject JWT token and auto-route to Render backend when on Vercel
+    // Intercept fetch calls to inject JWT token and auto-route to Render backend when on external frontend (Vercel)
     const originalFetch = window.fetch;
     const RENDER_BACKEND = 'https://voiceintel-n6x6.onrender.com';
 
     window.fetch = async function (url, options = {}) {
-        if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && window.location.hostname.includes('vercel.app')) {
+        const host = window.location.hostname;
+        if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && host !== 'voiceintel-n6x6.onrender.com' && !host.includes('localhost') && !host.includes('127.0.0.1')) {
             url = RENDER_BACKEND + url;
         }
 
