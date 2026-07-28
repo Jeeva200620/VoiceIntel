@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "routes": [
+    { "src": "/static/(.*)", "dest": "/static/$1" },
+    { "src": "/login", "dest": "/templates/login.html" },
+    { "src": "/account", "dest": "/templates/account.html" },
+    { "src": "/settings", "dest": "/templates/settings.html" },
+    { "src": "/help", "dest": "/templates/help.html" },
+    { "src": "/(.*)", "dest": "/templates/index.html" }
+  ]
+}
