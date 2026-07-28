@@ -11,50 +11,27 @@ v3.0 Changes:
 import re
 import math
 from datetime import datetime, timezone
-import chromadb
-from core.config import settings
-from core.logging_config import get_logger
+# ─── ChromaDB Initialization (Lazy & Optional) ─────────────
 
-logger = get_logger("rag")
-
-# ─── Embedding Function ──────────────────────────────────────
-
-_embedding_fn = None
+_chroma_client = None
+_collection = None
 
 
-def _get_embedding_function():
-    """Lazy-load sentence-transformer embedding function for ChromaDB."""
-    global _embedding_fn
-    if _embedding_fn is not None:
-        return _embedding_fn
+def _get_collection():
+    """Lazy initialize ChromaDB collection if chromadb package is available."""
+    global _chroma_client, _collection
+    if _collection is not None:
+        return _collection
 
     try:
-        from chromadb.utils import embedding_functions
-        _embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=settings.EMBEDDING_MODEL,
-        )
-        logger.info(f"Loaded sentence-transformer embedding model: {settings.EMBEDDING_MODEL}")
-        return _embedding_fn
+        import chromadb
+        _chroma_client = chromadb.PersistentClient(path=settings.VECTOR_DB_PATH)
+        _collection = _chroma_client.get_or_create_collection(name="transcripts")
+        logger.info("ChromaDB vector database initialized successfully.")
+        return _collection
     except Exception as e:
-        logger.warning(f"Failed to load sentence-transformer ({e}). Using ChromaDB default embeddings.")
+        logger.info(f"ChromaDB not initialized ({e}). Using in-memory & database search fallbacks.")
         return None
-
-
-# ─── ChromaDB Initialization ────────────────────────────────
-
-try:
-    chroma_client = chromadb.PersistentClient(path=settings.VECTOR_DB_PATH)
-    ef = _get_embedding_function()
-
-    collection_kwargs = {"name": "transcripts"}
-    if ef is not None:
-        collection_kwargs["embedding_function"] = ef
-
-    collection = chroma_client.get_or_create_collection(**collection_kwargs)
-    logger.info("ChromaDB initialized successfully.")
-except Exception as e:
-    logger.error(f"Error initializing ChromaDB: {e}")
-    collection = None
 
 
 # ─── Sentence-Aware Text Chunking ────────────────────────────
@@ -110,10 +87,8 @@ def chunk_text(text: str, max_words: int = 150, overlap_words: int = 30) -> list
 # ─── Indexing ────────────────────────────────────────────────
 
 def index_transcript(job_id: str, transcript: str, domain: str = None):
-    """Index a transcript into ChromaDB for future RAG retrieval.
-
-    Supports re-indexing: deletes old chunks for this job_id before adding new ones.
-    """
+    """Index a transcript into ChromaDB for future RAG retrieval."""
+    collection = _get_collection()
     if not collection:
         return
 
@@ -121,7 +96,6 @@ def index_transcript(job_id: str, transcript: str, domain: str = None):
     if not chunks:
         return
 
-    # Delete previous chunks for this job (deduplication / re-index support)
     try:
         existing = collection.get(where={"job_id": job_id})
         if existing and existing["ids"]:
@@ -130,7 +104,6 @@ def index_transcript(job_id: str, transcript: str, domain: str = None):
     except Exception as e:
         logger.warning(f"Could not check for existing chunks: {e}")
 
-    # Build IDs and metadata
     ids = [f"{job_id}_{i}" for i in range(len(chunks))]
     now_iso = datetime.now(timezone.utc).isoformat()
     metadatas = [
@@ -156,6 +129,7 @@ def index_transcript(job_id: str, transcript: str, domain: str = None):
 
 def query_context(transcript: str, n_results: int = 3) -> list:
     """Query ChromaDB for relevant context from previous transcripts."""
+    collection = _get_collection()
     if not collection:
         return []
     try:
@@ -178,16 +152,8 @@ def query_context(transcript: str, n_results: int = 3) -> list:
 # ─── Semantic Meeting Search ─────────────────────────────────
 
 def search_meetings(query: str, n_results: int = 5, domain_filter: str = None) -> list:
-    """Search past meeting transcripts semantically.
-
-    Args:
-        query: Natural language search query
-        n_results: Maximum number of results to return
-        domain_filter: Optional domain to filter by (e.g., "Meeting", "Lecture")
-
-    Returns:
-        List of matching segments with metadata and relevance scores.
-    """
+    """Search past meeting transcripts semantically."""
+    collection = _get_collection()
     if not collection:
         return []
 
