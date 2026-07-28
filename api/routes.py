@@ -43,28 +43,28 @@ templates = Jinja2Templates(directory="templates")
 @router.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     """Serve the web dashboard."""
-    return templates.TemplateResponse("index.html", {"request": request})
+    return templates.TemplateResponse(request, "index.html")
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     """Serve the login/signup page."""
-    return templates.TemplateResponse("login.html", {"request": request})
+    return templates.TemplateResponse(request, "login.html")
 
 
 @router.get("/account", response_class=HTMLResponse)
 async def account_page(request: Request):
     """Serve the Account settings page."""
-    return templates.TemplateResponse("account.html", {"request": request})
+    return templates.TemplateResponse(request, "account.html")
 
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request):
     """Serve the Settings page."""
-    return templates.TemplateResponse("settings.html", {"request": request})
+    return templates.TemplateResponse(request, "settings.html")
 
 @router.get("/help", response_class=HTMLResponse)
 async def help_page(request: Request):
     """Serve the Help Center page."""
-    return templates.TemplateResponse("help.html", {"request": request})
+    return templates.TemplateResponse(request, "help.html")
 
 
 # ─── Health Check ──────────────────────────────────────────────
