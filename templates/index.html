@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+<script src="/static/js/auth_guard.js"></script>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>VoiceIntel Online — Dashboard</title>
+<meta name="description" content="AI-powered voice intelligence system. Transcribe, analyze, and extract insights from audio streams in real-time."/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script>
+    tailwind.config = {
+        darkMode: "class",
+        theme: {
+            extend: {
+                colors: {
+                    "on-primary": "#ffffff",
+                    "surface-container-high": "#e9e8e5",
+                    "error": "#ba1a1a",
+                    "outline-variant": "#d2c4b9",
+                    "secondary-container": "#fed9b8",
+                    "surface-container-lowest": "#ffffff",
+                    "on-secondary-container": "#795d43",
+                    "background": "#faf9f6",
+                    "primary-fixed-dim": "#ffb77d",
+                    "surface-variant": "#e3e2e0",
+                    "surface-container-highest": "#e3e2e0",
+                    "on-error-container": "#93000a",
+                    "surface-container-low": "#f4f3f1",
+                    "outline": "#80756c",
+                    "on-primary-container": "#985100",
+                    "primary-fixed": "#ffdcc3",
+                    "surface-container": "#efeeeb",
+                    "on-surface": "#1a1c1a",
+                    "tertiary-container": "#e5e0d7",
+                    "secondary": "#74593f",
+                    "surface": "#faf9f6",
+                    "primary": "#904d00",
+                    "surface-tint": "#904d00",
+                    "surface-bright": "#faf9f6",
+                    "tertiary-fixed-dim": "#cbc6bd",
+                    "on-tertiary-container": "#66635c",
+                    "error-container": "#ffdad6",
+                    "primary-container": "#ffdabf",
+                    "tertiary": "#615e57",
+                    "on-surface-variant": "#4f453d",
+                    "inverse-primary": "#ffb77d",
+                },
+                fontFamily: {
+                    "headline": ["Plus Jakarta Sans", "sans-serif"],
+                    "body": ["Plus Jakarta Sans", "sans-serif"],
+                    "mono": ["JetBrains Mono", "monospace"],
+                },
+            },
+        },
+    }
+</script>
+<style>
+    .material-symbols-outlined {
+        font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        vertical-align: middle;
+    }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(144,77,0,0.2); border-radius: 4px; }
+
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+
+    /* === Glass === */
+    .glass-panel {
+        backdrop-filter: blur(24px);
+        -webkit-backdrop-filter: blur(24px);
+    }
+
+    /* === Pipeline Stage Dots === */
+    .pipeline-dot {
+        transition: all 0.4s cubic-bezier(0.4,0,0.2,1);
+    }
+    .pipeline-stage.active .pipeline-dot {
+        background-color: #904d00 !important;
+        color: white !important;
+        box-shadow: 0 0 0 4px #ffdabf !important;
+        animation: activePulse 2s infinite;
+    }
+    .pipeline-stage.completed .pipeline-dot {
+        background-color: #10b981 !important;
+        color: white !important;
+        border-color: transparent !important;
+    }
+    @keyframes activePulse {
+        0% { box-shadow: 0 0 0 0 rgba(144,77,0,0.4); }
+        70% { box-shadow: 0 0 0 10px rgba(144,77,0,0); }
+        100% { box-shadow: 0 0 0 0 rgba(144,77,0,0); }
+    }
+
+    /* === Active pipeline progress line === */
+    #pipelineProgressLine {
+        transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+    }
+
+    /* === Voice Accordion === */
+    .voice-accordion-panel {
+        max-height: 0;
+        overflow: hidden;
+        transition: max-height 0.35s cubic-bezier(0.4,0,0.2,1), opacity 0.3s ease;
+        opacity: 0;
+    }
+    .voice-accordion-panel.open { max-height: 280px; opacity: 1; }
+
+    /* === Action Item Checkbox === */
+    .action-item-row.is-done .action-cb-box {
+        background-color: #904d00 !important;
+        border-color: #904d00 !important;
+    }
+    .action-item-row.is-done .action-cb-check {
+        display: block !important;
+    }
+    .action-item-row.is-done .action-cb-text {
+        text-decoration: line-through;
+        color: #a8a29e !important;
+    }
+    .action-item-row.is-done {
+        background: rgba(255,218,191,0.15) !important;
+        border-color: rgba(144,77,0,0.15) !important;
+    }
+
+    .voice-model-pill {
+        display: flex; align-items: center; gap: 8px;
+        width: 100%; padding: 8px 12px; border-radius: 10px;
+        font-size: 12px; font-weight: 600;
+        border: 1px solid rgba(144,77,0,0.12);
+        background: rgba(255,255,255,0.5);
+        color: #80756c; cursor: pointer; transition: all 0.2s; text-align: left;
+    }
+    .voice-model-pill:hover { background: rgba(255,218,191,0.4); border-color: rgba(144,77,0,0.3); color: #904d00; }
+    .voice-model-pill.active { background: rgba(255,218,191,0.6); border-color: rgba(144,77,0,0.4); color: #904d00; }
+    .voice-model-pill .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: #d2c4b9; flex-shrink: 0; transition: background 0.2s; }
+    .voice-model-pill.active .pill-dot { background: #904d00; box-shadow: 0 0 8px rgba(144,77,0,0.4); }
+
+    /* === AI Chat Modal === */
+    .chat-modal {
+        background: rgba(250,249,246,0.97);
+        backdrop-filter: blur(32px);
+        -webkit-backdrop-filter: blur(32px);
+        border: 1px solid rgba(144,77,0,0.15);
+        box-shadow: 0 24px 64px rgba(0,0,0,0.12), 0 0 40px rgba(144,77,0,0.06);
+    }
+
+    /* === Upload Dragover === */
+    #uploadCard.dragover { border-color: rgba(144,77,0,0.5) !important; background: rgba(255,218,191,0.2) !important; }
+
+    /* === Waveform === */
+    .waveform-bar {
+        display: inline-block; width: 3px; border-radius: 2px;
+        background: linear-gradient(to top, #904d00, #ffb77d);
+        animation: waveAnim 1.2s ease-in-out infinite; margin: 0 1.5px;
+    }
+    @keyframes waveAnim {
+        0%, 100% { transform: scaleY(0.3); opacity: 0.5; }
+        50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* === Recording Pulse === */
+    .rec-pulse { animation: recPulse 1.5s ease-in-out infinite; }
+    @keyframes recPulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(186,26,26,0.4); }
+        50% { box-shadow: 0 0 0 12px rgba(186,26,26,0); }
+    }
+
+    /* Sidebar nav hover */
+    .sidebar-nav-link { transition: all 0.22s cubic-bezier(0.4,0,0.2,1); }
+    .sidebar-nav-link:hover { background: rgba(255,218,191,0.4); color: #904d00; transform: translateX(3px); }
+    .sidebar-nav-link.active { background: rgba(255,218,191,0.65); color: #904d00; border-right: 3px solid #904d00; }
+
+    /* Sidebar slide-out overlay panel */
+    #sidebar {
+        transform: translateX(-100%);
+        transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
+    }
+    #sidebar.open {
+        transform: translateX(0);
+    }
+    #sidebarOverlay {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s ease;
+    }
+    #sidebarOverlay.open {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Fade in */
+    .fade-in { animation: fadeIn 0.5s cubic-bezier(0.4,0,0.2,1); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+
+    /* gradient text */
+    .gradient-amber {
+        background: linear-gradient(135deg, #904d00, #ffb77d);
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+</style>
+</head>
+<body class="bg-background text-on-surface font-body">
+
+<!-- ═══════ Top Navigation ═══════ -->
+<header id="topNav" class="fixed top-0 left-0 right-0 z-50 bg-stone-50/80 backdrop-blur-xl border-b border-orange-100/30 shadow-[0_4px_24px_-4px_rgba(144,77,0,0.08)] flex justify-between items-center px-6 h-16">
+    <div class="flex items-center gap-3">
+        <button id="sidebarToggleBtn" onclick="toggleSidebar()" class="p-2 rounded-xl text-amber-700 hover:bg-orange-50 transition-all active:scale-90" title="Toggle Sidebar">
+            <span class="material-symbols-outlined text-xl">menu</span>
+        </button>
+        <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-primary to-primary-fixed-dim flex items-center justify-center shadow-lg shadow-primary/20">
+                <span class="material-symbols-outlined text-white text-base" style="font-variation-settings:'FILL' 1;">graphic_eq</span>
+            </div>
+            <a href="/" class="text-lg font-extrabold text-amber-900 tracking-tight font-headline hover:opacity-90">VoiceIntel Online</a>
+        </div>
+    </div>
+
+    <!-- Center Search -->
+    <div class="hidden md:flex flex-1 max-w-md mx-8">
+        <div class="relative w-full">
+            <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-lg">search</span>
+            <input type="text" id="topSearchInput" placeholder="Search past meetings..."
+                class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-white border border-outline-variant/40 text-sm text-on-surface placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+        </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+        <!-- Notification Bell with Dropdown -->
+        <div class="relative">
+            <button id="notifBellBtn" onclick="toggleNotifDropdown()" class="p-2.5 rounded-xl text-amber-700 hover:bg-orange-50 transition-all active:scale-90 relative" title="Meeting Tasks">
+                <span class="material-symbols-outlined text-xl">notifications</span>
+                <span id="notifBadge" class="hidden absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">0</span>
+            </button>
+            <div id="notifDropdown" class="hidden absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-outline-variant/20 z-50 overflow-hidden">
+                <div class="px-4 py-3 border-b border-stone-100 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" style="font-variation-settings:'FILL' 1;">task_alt</span>
+                    <span class="text-sm font-bold text-on-surface">Meeting Tasks</span>
+                </div>
+                <div id="notifTaskList" class="max-h-72 overflow-y-auto p-2">
+                    <p class="text-xs text-stone-400 text-center py-6">No tasks yet. Analyze a meeting to see action items here.</p>
+                </div>
+            </div>
+        </div>
+        <!-- User Settings -->
+        <div class="relative">
+            <button id="userSettingsBtn" onclick="toggleUserDropdown()" class="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-primary-fixed-dim flex items-center justify-center shadow border border-primary-fixed cursor-pointer hover:scale-105 transition-transform" title="User Settings">
+                <span class="material-symbols-outlined text-white text-lg" style="font-variation-settings:'FILL' 1;">person</span>
+            </button>
+            <div id="userDropdown" class="hidden absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-2xl border border-outline-variant/20 z-50 overflow-hidden">
+                <div class="px-4 py-3 border-b border-stone-100">
+                    <p id="dropdownUsername" class="text-sm font-bold text-on-surface">Loading...</p>
+                    <p id="dropdownEmail" class="text-[11px] text-stone-400">Loading...</p>
+                </div>
+                <div class="p-1.5">
+                    <a href="/account" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-stone-600 hover:bg-orange-50 transition-colors">
+                        <span class="material-symbols-outlined text-lg">manage_accounts</span> Account Settings
+                    </a>
+                    <a href="/settings" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-stone-600 hover:bg-orange-50 transition-colors">
+                        <span class="material-symbols-outlined text-lg">tune</span> Preferences
+                    </a>
+                    <a href="/help" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-stone-600 hover:bg-orange-50 transition-colors">
+                        <span class="material-symbols-outlined text-lg">help_outline</span> Help Center
+                    </a>
+                    <hr class="my-1.5 border-stone-100">
+                    <button onclick="logoutUser()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-600 hover:bg-red-50 transition-colors text-left">
+                        <span class="material-symbols-outlined text-lg">logout</span> Sign Out
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+<!-- ═══════ Sidebar Overlay ═══════ -->
+<div id="sidebarOverlay" class="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm" onclick="toggleSidebar()"></div>
+
+<!-- ═══════ Sidebar ═══════ -->
+<aside id="sidebar" class="h-screen w-72 fixed left-0 top-0 z-40 bg-stone-100/90 backdrop-blur-2xl flex flex-col p-5 gap-4 pt-20 border-r border-outline-variant/20">
+
+    <!-- Brand block -->
+    <div class="mb-4 px-2">
+        <div class="flex items-center gap-3">
+            <div class="p-2 bg-primary rounded-xl text-on-primary shadow-lg shadow-primary/20">
+                <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">graphic_eq</span>
+            </div>
+            <div>
+                <h3 class="text-amber-900 font-black text-base">VoiceIntel Online</h3>
+                <p class="text-[11px] text-stone-500 font-medium">AI Voice Intelligence · v2.0</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Nav -->
+    <nav class="flex-1 space-y-1 overflow-y-auto pr-1">
+        <a href="/" class="sidebar-nav-link active flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold">
+            <span class="material-symbols-outlined text-[20px]">space_dashboard</span>
+            Dashboard
+        </a>
+        <a href="#" class="sidebar-nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500"
+            onclick="showHistory(); return false;">
+            <span class="material-symbols-outlined text-[20px]">history</span>
+            History & Archive
+        </a>
+        <a href="#" class="sidebar-nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500"
+            onclick="document.getElementById('fileInput').click(); return false;">
+            <span class="material-symbols-outlined text-[20px]">cloud_upload</span>
+            Upload File
+        </a>
+        <a href="/settings" class="sidebar-nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500">
+            <span class="material-symbols-outlined text-[20px]">tune</span>
+            Settings & AI
+        </a>
+        <a href="/account" class="sidebar-nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500">
+            <span class="material-symbols-outlined text-[20px]">manage_accounts</span>
+            Account & API
+        </a>
+        <a href="/help" class="sidebar-nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500">
+            <span class="material-symbols-outlined text-[20px]">help_outline</span>
+            Help Center
+        </a>
+
+        <!-- Voice Models Accordion -->
+        <div class="pt-2">
+            <button id="voiceModelsToggle" onclick="toggleVoiceAccordion()"
+                class="sidebar-nav-link w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-stone-500 justify-between">
+                <span class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-[20px]">record_voice_over</span>
+                    Voice Models
+                </span>
+                <span id="voiceAccordionChevron" class="material-symbols-outlined text-[16px] text-stone-400 transition-transform duration-300">expand_more</span>
+            </button>
+            <div id="voiceAccordionPanel" class="voice-accordion-panel open px-2">
+                <div class="pt-1 pb-3 space-y-2">
+                    <p class="text-[9px] font-mono text-stone-400 uppercase tracking-[0.2em] px-2 mb-2">Select Accent · Plays on demand</p>
+                    <button class="voice-model-pill active" id="sidebar-pill-us" onclick="sidebarSelectVoice('us')">
+                        <span>🇺🇸</span><span class="flex-1">Standard US</span><span class="pill-dot"></span>
+                    </button>
+                    <button class="voice-model-pill" id="sidebar-pill-uk" onclick="sidebarSelectVoice('uk')">
+                        <span>🇬🇧</span><span class="flex-1">British</span><span class="pill-dot"></span>
+                    </button>
+                    <button class="voice-model-pill" id="sidebar-pill-au" onclick="sidebarSelectVoice('au')">
+                        <span>🇦🇺</span><span class="flex-1">Australian</span><span class="pill-dot"></span>
+                    </button>
+                    <!-- Preview Player -->
+                    <div class="mt-3 pt-3 border-t border-outline-variant/20">
+                        <div class="flex items-center justify-between mb-2">
+                            <p class="text-[9px] font-mono text-stone-400 uppercase tracking-[0.15em]">Preview Player</p>
+                            <span id="sidebarVoiceLoadingDot" class="hidden text-[9px] text-primary font-mono">generating...</span>
+                        </div>
+                        <audio id="sidebarVoicePlayer" controls class="w-full h-8 rounded-lg" style="color-scheme:light" src=""></audio>
+                        <p id="sidebarVoiceNoJobMsg" class="hidden text-[10px] text-stone-400 text-center mt-2 leading-relaxed">
+                            Finish an analysis first to preview.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </nav>
+
+    <!-- Footer -->
+    <div class="mt-auto space-y-3 border-t border-outline-variant/25 pt-4">
+        <!-- Quota Widget -->
+        <div class="px-4 py-3 rounded-2xl bg-orange-50/60 border border-orange-100/30 space-y-2">
+            <div class="flex justify-between items-center text-xs">
+                <span class="text-stone-500 font-bold">Quota Usage</span>
+                <span id="sidebarQuotaText" class="font-black text-amber-900">0 / 5</span>
+            </div>
+            <div class="h-1.5 w-full bg-stone-200 rounded-full overflow-hidden">
+                <div id="sidebarQuotaBar" class="h-full bg-gradient-to-r from-primary to-primary-fixed-dim w-[0%] transition-all duration-500"></div>
+            </div>
+            <div class="flex justify-between items-center">
+                <span id="sidebarPlanTier" class="text-[10px] uppercase tracking-wider font-extrabold text-stone-400">Free Tier</span>
+                <button id="sidebarUpgradeBtn" onclick="upgradeToEnterprise()" class="text-[10px] font-black text-primary hover:underline hidden">Upgrade</button>
+            </div>
+        </div>
+
+        <button onclick="document.getElementById('fileInput').click()"
+            class="w-full bg-gradient-to-r from-primary to-primary-fixed-dim text-on-primary rounded-xl py-3 font-bold shadow-lg shadow-primary/15 hover:brightness-105 active:scale-95 transition-all text-sm">
+            + New Transcription
+        </button>
+        <div class="flex items-center gap-1.5 px-4 py-2">
+            <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+            <span class="text-[11px] text-emerald-600 font-bold tracking-wider uppercase">System Online</span>
+        </div>
+    </div>
+</aside>
+
+<!-- ═══════ Main Content ═══════ -->
+<main id="mainContent" class="pt-20 min-h-screen">
+<div class="max-w-7xl mx-auto p-6 lg:p-8 space-y-10">
+
+    <!-- ── Hero Section ── -->
+    <section id="heroSection" class="flex flex-col items-center text-center space-y-8 py-10 relative overflow-hidden fade-in">
+        <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,rgba(255,218,191,0.35)_0%,transparent_70%)]"></div>
+
+        <div class="flex items-center gap-2 px-4 py-2 rounded-full bg-primary-container/50 border border-primary-fixed/40">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+            <span class="text-[11px] font-bold text-primary uppercase tracking-wider">AI-Powered Intelligence</span>
+        </div>
+
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl font-headline font-black text-on-surface tracking-tight max-w-4xl leading-[1.15] mb-12">
+            Transform Audio Into
+            <span class="gradient-amber italic whitespace-nowrap">Actionable Insights</span>
+        </h1>
+
+        <!-- Input Buttons -->
+        <div id="uploadCard" class="glass-panel bg-white/50 border border-outline-variant/30 rounded-2xl p-5 flex flex-wrap justify-center gap-4 shadow-xl shadow-primary/5 w-full max-w-2xl transition-all cursor-default">
+
+            <!-- Hidden file input -->
+            <input type="file" id="fileInput" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm,.mp4,.aac,.wma" style="display:none">
+
+            <button id="chooseFileBtn"
+                class="flex items-center gap-3 px-8 py-4 bg-gradient-to-br from-primary to-primary-fixed-dim text-on-primary rounded-xl font-bold shadow-md hover:shadow-primary/25 hover:-translate-y-0.5 transition-all active:scale-95">
+                <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">upload_file</span>
+                Choose File
+            </button>
+
+            <button id="startAudioBtn"
+                class="flex items-center gap-3 px-8 py-4 bg-white border border-outline-variant text-on-surface rounded-xl font-bold hover:bg-primary-container/30 hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-95">
+                <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">groups</span>
+                Audio Meeting
+            </button>
+
+            <button id="screenRecordBtn"
+                class="flex items-center gap-3 px-8 py-4 bg-white border border-outline-variant text-on-surface rounded-xl font-bold hover:bg-primary-container/30 hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-95">
+                <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">screen_share</span>
+                Screen Record
+            </button>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-card flex items-center gap-4 p-4 rounded-2xl bg-white/60 border border-outline-variant/20 shadow-sm w-full max-w-2xl">
+            <div class="w-12 h-12 rounded-xl bg-primary-container/40 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-primary text-2xl" style="font-variation-settings:'FILL' 1;">mic</span>
+            </div>
+            <div class="flex-1 min-w-0">
+                <p class="text-[10px] font-bold text-primary uppercase tracking-[0.15em] mb-0.5 font-mono" id="elapsedTime">READY</p>
+                <p class="font-semibold text-sm text-on-surface truncate" id="fileName">Select an input source to begin</p>
+                <div id="pipelineSection" style="display:none" class="mt-1.5 text-[10px] text-amber-700 font-mono tracking-wider uppercase flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                    Processing Audio
+                </div>
+            </div>
+            <div id="waveformContainer" style="display:none" class="shrink-0">
+                <div id="waveformBars" class="flex items-end h-8 gap-0.5"></div>
+            </div>
+        </div>
+
+        <!-- Hidden compat elements -->
+        <div id="fileInfo" style="display:none"></div>
+    </section>
+
+    <!-- ── Pipeline Tracker ── -->
+    <section id="pipelineTrackerSection" style="display:none" class="max-w-3xl mx-auto fade-in">
+        <div class="bg-white/60 glass-panel border border-outline-variant/20 rounded-2xl p-6 shadow-sm">
+            <p class="text-xs font-bold text-stone-500 uppercase tracking-widest mb-5 text-center">Processing Pipeline</p>
+            <div class="flex justify-between items-center relative px-2">
+                <!-- Progress Lines -->
+                <div class="absolute top-5 left-0 w-full h-[2px] bg-outline-variant/30 -z-0"></div>
+                <div id="pipelineProgressLine" class="absolute top-5 left-0 h-[2px] bg-primary -z-0" style="width:0%"></div>
+
+                <!-- Step 1: Transcribe -->
+                <div class="pipeline-stage active flex flex-col items-center gap-2 z-10">
+                    <div class="pipeline-dot w-10 h-10 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center border border-outline-variant/30 font-bold text-sm">
+                        <span class="material-symbols-outlined text-base check-icon" style="display:none">check</span>
+                        <span class="num-icon">1</span>
+                    </div>
+                    <span class="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Transcribe</span>
+                </div>
+
+                <!-- Step 2: Classify -->
+                <div class="pipeline-stage flex flex-col items-center gap-2 z-10">
+                    <div class="pipeline-dot w-10 h-10 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center border border-outline-variant/30 font-bold text-sm">
+                        <span class="material-symbols-outlined text-base check-icon" style="display:none">check</span>
+                        <span class="num-icon">2</span>
+                    </div>
+                    <span class="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Classify</span>
+                </div>
+
+                <!-- Step 3: Extract -->
+                <div class="pipeline-stage flex flex-col items-center gap-2 z-10">
+                    <div class="pipeline-dot w-10 h-10 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center border border-outline-variant/30 font-bold text-sm">
+                        <span class="material-symbols-outlined text-base check-icon" style="display:none">check</span>
+                        <span class="num-icon">3</span>
+                    </div>
+                    <span class="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Extract</span>
+                </div>
+
+                <!-- Step 4: Review -->
+                <div class="pipeline-stage flex flex-col items-center gap-2 z-10">
+                    <div class="pipeline-dot w-10 h-10 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center border border-outline-variant/30 font-bold text-sm">
+                        <span class="material-symbols-outlined text-base check-icon" style="display:none">check</span>
+                        <span class="num-icon">4</span>
+                    </div>
+                    <span class="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Review</span>
+                </div>
+
+                <!-- Step 5: Export -->
+                <div class="pipeline-stage flex flex-col items-center gap-2 z-10">
+                    <div class="pipeline-dot w-10 h-10 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center border border-outline-variant/30 font-bold text-sm">
+                        <span class="material-symbols-outlined text-base check-icon" style="display:none">check</span>
+                        <span class="num-icon">5</span>
+                    </div>
+                    <span class="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Export</span>
+                </div>
+            </div>
+
+            <!-- Live Preview -->
+            <div id="liveTranscriptPreview" style="display:none" class="mt-8 pt-6 border-t border-outline-variant/10 fade-in">
+                <div class="flex items-center gap-3 mb-3">
+                    <span class="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Live Audio Stream</span>
+                    <div class="flex gap-1 h-2">
+                        <div class="w-1 h-full bg-primary/20 animate-pulse"></div>
+                        <div class="w-1 h-full bg-primary/40 animate-pulse delay-75"></div>
+                        <div class="w-1 h-full bg-primary/60 animate-pulse delay-150"></div>
+                    </div>
+                </div>
+                <div class="p-4 bg-orange-50/30 rounded-xl border border-orange-100/50">
+                    <p class="text-[12px] text-stone-500 leading-relaxed italic line-clamp-3">Initializing stream...</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ── Error Section ── -->
+    <div id="errorSection" style="display:none" class="max-w-3xl mx-auto fade-in">
+        <div class="bg-error-container border border-error/20 rounded-2xl p-6 text-on-error-container flex items-center gap-4">
+            <span class="material-symbols-outlined text-error text-3xl shrink-0">error</span>
+            <div>
+                <p class="font-bold mb-1">Processing Failed</p>
+                <p id="errorMsg" class="text-sm"></p>
+            </div>
+            <button onclick="resetUI()" class="ml-auto px-4 py-2 rounded-xl bg-error text-on-primary text-sm font-bold hover:brightness-110 transition-all">Reset</button>
+        </div>
+    </div>
+
+    <!-- ── Results Section (injected by JS) ── -->
+    <section id="resultsSection" style="display:none" class="space-y-8 fade-in"></section>
+
+</div>
+</main>
+
+<!-- ═══════ Mobile Floating Nav ═══════ -->
+<nav class="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-white/80 backdrop-blur-xl border border-outline-variant/30 rounded-full px-5 py-3 flex items-center gap-7 shadow-2xl z-50">
+    <button class="text-primary" onclick="window.scrollTo({top:0,behavior:'smooth'})">
+        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">home</span>
+    </button>
+    <button class="text-stone-400" onclick="document.getElementById('fileInput').click()">
+        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">folder_open</span>
+    </button>
+    <button onclick="document.getElementById('fileInput').click()"
+        class="w-12 h-12 rounded-full bg-primary text-on-primary shadow-lg shadow-primary/30 flex items-center justify-center -mt-8 hover:brightness-110 transition-all active:scale-90">
+        <span class="material-symbols-outlined text-xl" style="font-variation-settings:'FILL' 1;">add</span>
+    </button>
+    <button class="text-stone-400" onclick="document.getElementById('resultsSection').scrollIntoView({behavior:'smooth'})">
+        <span class="material-symbols-outlined">analytics</span>
+    </button>
+    <button class="text-stone-400" onclick="document.getElementById('aiChatModal').classList.toggle('hidden')">
+        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">auto_awesome</span>
+    </button>
+</nav>
+
+<!-- ═══════ Floating AI Chat ═══════ -->
+<div class="fixed bottom-6 right-6 z-50">
+    <div id="aiChatModal" class="hidden absolute bottom-[72px] right-0 w-[380px] chat-modal rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-5 py-4 border-b border-outline-variant/20 flex justify-between items-center bg-primary-container/20">
+            <h3 class="font-bold text-sm flex items-center gap-2.5 text-primary font-headline">
+                <span class="material-symbols-outlined text-lg" style="font-variation-settings:'FILL' 1; color:#904d00;">psychology</span>
+                AI Intelligence
+            </h3>
+            <button onclick="document.getElementById('aiChatModal').classList.add('hidden')" class="p-1 rounded-lg hover:bg-primary-container/30 transition-colors text-stone-500 hover:text-error">
+                <span class="material-symbols-outlined text-lg">close</span>
+            </button>
+        </div>
+        <div id="aiChatHistory" class="p-5 h-72 overflow-y-auto space-y-3 text-sm flex flex-col bg-white/80">
+            <div class="bg-primary-container/30 border border-primary-fixed/30 rounded-xl rounded-tl-sm p-3.5 max-w-[85%] self-start text-on-primary-container text-[13px] leading-relaxed">
+                Hello! I'm your AI assistant. Ask me anything about your meetings.
+            </div>
+        </div>
+        <div class="p-4 border-t border-outline-variant/20 bg-stone-50">
+            <form id="aiChatForm" class="flex gap-2" onsubmit="handleAiChat(event)">
+                <input type="text" id="aiChatInput"
+                    class="flex-1 bg-white p-3 rounded-xl border border-outline-variant/40 text-sm focus:border-primary/40 focus:ring-2 focus:ring-primary/10 outline-none transition-all placeholder:text-stone-400 text-on-surface"
+                    placeholder="Ask AI anything..." autocomplete="off">
+                <button type="submit"
+                    class="p-3 bg-gradient-to-br from-primary to-primary-fixed-dim text-on-primary rounded-xl hover:brightness-110 transition-all font-bold shadow-md active:scale-95">
+                    <span class="material-symbols-outlined text-lg" style="font-variation-settings:'FILL' 1;">send</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <button onclick="document.getElementById('aiChatModal').classList.toggle('hidden')"
+        class="flex items-center gap-2.5 px-5 py-3 rounded-2xl bg-gradient-to-r from-primary to-primary-fixed-dim text-on-primary text-sm font-semibold shadow-xl hover:brightness-110 transition-all active:scale-95">
+        <span class="material-symbols-outlined text-base" style="font-variation-settings:'FILL' 1;">auto_awesome</span>
+        Ask AI
+    </button>
+</div>
+
+<!-- Hidden compat divs for app.js -->
+<div id="heroSectionCompat" style="display:none"></div>
+<div id="pipelineProgressBar" style="display:none"></div>
+<div id="searchSection" style="display:none"></div>
+
+<script src="/static/js/app.js"></script>
+
+<script>
+    console.log('VoiceIntel Online: Dashboard Active');
+    function toggleSidebar() {
+        document.getElementById('sidebar')?.classList.toggle('open');
+        document.getElementById('sidebarOverlay')?.classList.toggle('open');
+    }
+</script>
+</body>
+
+</html>

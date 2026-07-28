@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>VoiceIntel Online — Access Control</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#904d00",
+                        "primary-fixed-dim": "#ffb77d",
+                        "background": "#faf9f6",
+                        "on-surface": "#1a1c1a",
+                        "surface-variant": "#e3e2e0",
+                        "outline-variant": "#d2c4b9",
+                    },
+                    fontFamily: {
+                        "headline": ["Plus Jakarta Sans"],
+                        "body": ["Plus Jakarta Sans"]
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.65);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(144, 77, 0, 0.1);
+        }
+        .amber-glow {
+            box-shadow: 0 24px 64px -12px rgba(144, 77, 0, 0.12);
+        }
+        .gradient-bg {
+            background: radial-gradient(circle at 10% 20%, rgba(255, 220, 190, 0.4) 0%, rgba(250, 249, 246, 1) 90%);
+        }
+        .tab-btn.active {
+            color: #904d00;
+            border-bottom: 2px solid #904d00;
+        }
+    </style>
+    <script>
+        // Pre-guard check: if already logged in, skip login page
+        if (localStorage.getItem('access_token')) {
+            window.location.href = '/';
+        }
+    </script>
+</head>
+<body class="gradient-bg min-h-screen flex items-center justify-center p-4">
+
+    <!-- Background decorative blur shapes -->
+    <div class="absolute w-[400px] h-[400px] rounded-full bg-orange-100/40 blur-[80px] -top-20 -left-20 -z-10"></div>
+    <div class="absolute w-[300px] h-[300px] rounded-full bg-amber-100/30 blur-[60px] -bottom-10 -right-10 -z-10"></div>
+
+    <main class="w-full max-w-md">
+        <!-- Logo Header -->
+        <div class="flex flex-col items-center mb-8">
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-primary-fixed-dim flex items-center justify-center shadow-lg shadow-primary/20 mb-3">
+                <span class="material-symbols-outlined text-white text-2xl" style="font-variation-settings:'FILL' 1;">graphic_eq</span>
+            </div>
+            <h1 class="text-2xl font-extrabold text-amber-900 tracking-tight font-headline">VoiceIntel Online</h1>
+            <p class="text-xs text-stone-500 font-medium">Enterprise Meeting Intelligence Sovereign</p>
+        </div>
+
+        <!-- Glassmorphic Auth Card -->
+        <div class="glass-panel rounded-3xl p-8 amber-glow w-full">
+            <!-- Tabs -->
+            <div class="flex border-b border-orange-100/30 mb-8">
+                <button id="tabLogin" onclick="switchTab('login')" class="tab-btn active flex-1 pb-3 text-center text-sm font-bold text-stone-400 hover:text-primary transition-all">Sign In</button>
+                <button id="tabRegister" onclick="switchTab('register')" class="tab-btn flex-1 pb-3 text-center text-sm font-bold text-stone-400 hover:text-primary transition-all">Create Account</button>
+            </div>
+
+            <!-- Error alert -->
+            <div id="errorAlert" class="hidden mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3">
+                <span class="material-symbols-outlined text-red-600 mt-0.5 text-lg">error</span>
+                <span id="errorMsg" class="text-xs text-red-700 font-medium leading-relaxed"></span>
+            </div>
+
+            <!-- Success alert -->
+            <div id="successAlert" class="hidden mb-6 p-4 rounded-2xl bg-green-50 border border-green-200 flex items-start gap-3">
+                <span class="material-symbols-outlined text-green-600 mt-0.5 text-lg">check_circle</span>
+                <span id="successMsg" class="text-xs text-green-700 font-medium leading-relaxed"></span>
+            </div>
+
+            <!-- Login Form -->
+            <form id="loginForm" onsubmit="handleAuthSubmit(event, '/auth/login')" class="space-y-5">
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Username</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">person</span>
+                        <input type="text" name="username" required placeholder="Enter username" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Password</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">lock</span>
+                        <input type="password" name="password" required placeholder="Enter password" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-primary to-primary-fixed-dim text-white rounded-2xl font-bold shadow-lg shadow-primary/10 hover:shadow-primary/20 hover:scale-[1.01] active:scale-[0.99] transition-all text-sm mt-4 flex items-center justify-center gap-2">
+                    <span>Sign In</span>
+                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
+                </button>
+            </form>
+
+            <!-- Register Form -->
+            <form id="registerForm" onsubmit="handleAuthSubmit(event, '/auth/register')" class="hidden space-y-5">
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Username</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">person</span>
+                        <input type="text" name="username" required minlength="3" placeholder="Choose username" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Email Address</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">mail</span>
+                        <input type="email" name="email" required placeholder="you@example.com" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Display Name</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">badge</span>
+                        <input type="text" name="display_name" placeholder="Your full name" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-xs font-bold text-amber-900 uppercase tracking-widest">Password</label>
+                    <div class="relative">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">lock</span>
+                        <input type="password" name="password" required minlength="6" placeholder="Choose a password (min 6 chars)" 
+                            class="w-full pl-10 pr-4 py-3 rounded-xl bg-white/50 border border-orange-100/30 text-sm placeholder:text-stone-400 outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-all font-body">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-primary to-primary-fixed-dim text-white rounded-2xl font-bold shadow-lg shadow-primary/10 hover:shadow-primary/20 hover:scale-[1.01] active:scale-[0.99] transition-all text-sm mt-4 flex items-center justify-center gap-2">
+                    <span>Create Account</span>
+                    <span class="material-symbols-outlined text-lg">how_to_reg</span>
+                </button>
+            </form>
+        </div>
+    </main>
+
+    <script>
+        function switchTab(tab) {
+            const tabLogin = document.getElementById('tabLogin');
+            const tabRegister = document.getElementById('tabRegister');
+            const loginForm = document.getElementById('loginForm');
+            const registerForm = document.getElementById('registerForm');
+            const errorAlert = document.getElementById('errorAlert');
+
+            errorAlert.classList.add('hidden');
+
+            if (tab === 'login') {
+                tabLogin.classList.add('active');
+                tabRegister.classList.remove('active');
+                loginForm.classList.remove('hidden');
+                registerForm.classList.add('hidden');
+            } else {
+                tabLogin.classList.remove('active');
+                tabRegister.classList.add('active');
+                loginForm.classList.add('hidden');
+                registerForm.classList.remove('hidden');
+            }
+        }
+
+        async function handleAuthSubmit(event, endpoint) {
+            event.preventDefault();
+            const form = event.target;
+            const errorAlert = document.getElementById('errorAlert');
+            const errorMsg = document.getElementById('errorMsg');
+            const successAlert = document.getElementById('successAlert');
+            const successMsg = document.getElementById('successMsg');
+
+            errorAlert.classList.add('hidden');
+            successAlert.classList.add('hidden');
+
+            // Gather data
+            const formData = new FormData(form);
+            const data = {};
+            formData.forEach((value, key) => { data[key] = value; });
+
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                    throw new Error(result.error || 'Authentication failed');
+                }
+
+                // Success! Store token
+                localStorage.setItem('access_token', result.data.access_token);
+                
+                successMsg.textContent = endpoint.includes('register') 
+                    ? 'Registration successful! Redirecting...' 
+                    : 'Success! Welcome back, redirecting...';
+                successAlert.classList.remove('hidden');
+
+                setTimeout(() => {
+                    window.location.href = '/';
+                }, 1000);
+
+            } catch (err) {
+                errorMsg.textContent = err.message;
+                errorAlert.classList.remove('hidden');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+# === VoiceIntel — Voice Intelligence System ===
+# Infrastructure upgrade: Celery + Redis + PostgreSQL + JWT
+
+# --- Core Framework ---
+fastapi              # High-performance async web framework
+uvicorn              # ASGI server to run FastAPI
+python-multipart     # Required by FastAPI for file uploads
+jinja2               # HTML template engine for the dashboard
+
+# --- Data Validation ---
+pydantic             # Data validation & schema enforcement
+pydantic-settings    # Environment variable loading from .env
+
+# --- AI / ML ---
+groq                 # Groq API client (Whisper STT + LLaMA LLM)
+chromadb             # Vector database for RAG retrieval
+
+# --- Embeddings ---
+sentence-transformers  # Better semantic embeddings for meeting search
+
+# --- Database ---
+sqlalchemy           # ORM for persistent job storage
+psycopg2-binary      # PostgreSQL driver
+alembic              # Database migration tool
+
+# --- Task Queue ---
+celery[redis]        # Distributed task queue with Redis broker
+redis                # Redis client for caching, progress, rate limiting
+
+# --- Fault Tolerance ---
+tenacity             # Retry logic with exponential backoff
+
+# --- Rate Limiting ---
+slowapi              # Rate limiting for FastAPI endpoints
+
+# --- Authentication ---
+python-jose[cryptography]  # JWT token creation/verification
+passlib[bcrypt]            # Password hashing
+bcrypt<5              # bcrypt backend for passlib (pinned <5 for passlib compat)
+
+# --- Audio Processing ---
+pydub                # Audio chunking for large files (requires ffmpeg)
+gTTS                 # Google Text-to-Speech for audio summaries
+
+# --- Utilities ---
+aiofiles             # Async file I/O
+sse-starlette        # Server-Sent Events for progressive output
+httpx                # Async HTTP client for Telegram file downloads
+requests             # HTTP client for n8n webhook notifications
+
+# --- Telegram Bot ---
+python-telegram-bot[job-queue]  # Telegram bot framework

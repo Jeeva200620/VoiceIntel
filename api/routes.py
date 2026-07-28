@@ -1,0 +1,481 @@
+"""
+API Routes — REST endpoints, SSE streaming, and admin metrics.
+
+v3.0 Changes:
+  - Standardized API responses {success, data, error}
+  - Added rate limiting on critical endpoints
+  - Admin metrics endpoint
+"""
+
+import os
+import uuid
+import json
+import shutil
+import asyncio
+from datetime import datetime, timezone
+from fastapi import APIRouter, UploadFile, File, Request, Depends, Query, BackgroundTasks
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+from typing import Optional
+
+from core.config import settings
+from core.logging_config import get_logger
+from core.rate_limiter import limiter
+from core.auth import get_current_user
+from database.connection import get_db
+from database import crud
+
+from services.llm_service import analyze_transcript, check_llm_health
+from services.rag_service import index_transcript, query_context, search_meetings
+from services.tts_service import generate_summary_audio, get_voice_models
+from services.progress_service import get_progress
+from services.metrics_service import get_metrics_summary
+
+logger = get_logger("api")
+
+router = APIRouter()
+templates = Jinja2Templates(directory="templates")
+
+
+# ─── Web Dashboard ─────────────────────────────────────────────
+
+@router.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    """Serve the web dashboard."""
+    return templates.TemplateResponse("index.html", {"request": request})
+
+@router.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    """Serve the login/signup page."""
+    return templates.TemplateResponse("login.html", {"request": request})
+
+
+@router.get("/account", response_class=HTMLResponse)
+async def account_page(request: Request):
+    """Serve the Account settings page."""
+    return templates.TemplateResponse("account.html", {"request": request})
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request):
+    """Serve the Settings page."""
+    return templates.TemplateResponse("settings.html", {"request": request})
+
+@router.get("/help", response_class=HTMLResponse)
+async def help_page(request: Request):
+    """Serve the Help Center page."""
+    return templates.TemplateResponse("help.html", {"request": request})
+
+
+# ─── Health Check ──────────────────────────────────────────────
+
+@router.get("/health")
+async def health_check():
+    """Health check endpoint with LLM and infrastructure status."""
+    llm_health = check_llm_health()
+
+    return {
+        "success": True,
+        "data": {
+            "status": "healthy",
+            "version": settings.API_VERSION,
+            "llm": llm_health,
+            "database": "sqlite" if settings.USE_SQLITE else "postgresql",
+            "task_queue": "background_tasks",
+        }
+    }
+
+
+# ─── Audio Upload ─────────────────────────────────────────────
+
+@router.post("/upload")
+@limiter.limit("10/minute")
+async def upload_audio(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: Optional[dict] = Depends(get_current_user),
+):
+    """Upload audio file for processing."""
+    # Validate file extension
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in settings.allowed_extensions_set:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": f"Invalid file type '{ext}'. Allowed: {', '.join(settings.allowed_extensions_set)}"
+            }
+        )
+
+    job_id = str(uuid.uuid4())
+    user_id = current_user["sub"] if current_user else None
+
+    # Check quota limit if authenticated
+    if user_id:
+        from models.user import UserRecord
+        user = db.query(UserRecord).filter(UserRecord.user_id == user_id).first()
+        if user:
+            if user.transcriptions_used >= user.transcriptions_limit:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "success": False,
+                        "error": f"Quota limit reached. You have used {user.transcriptions_used}/{user.transcriptions_limit} transcriptions. Please upgrade to the Enterprise plan."
+                    }
+                )
+            # Increment usage
+            user.transcriptions_used += 1
+            db.commit()
+
+    # Create job in database
+    job = crud.create_job(db, job_id, status="processing", user_id=user_id)
+
+
+    # Save file
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    file_path = os.path.join(settings.UPLOAD_DIR, f"{job_id}{ext}")
+
+    with open(file_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    logger.info(f"File uploaded: {file.filename} → job {job_id}")
+
+    # Enqueue to BackgroundTasks
+    from workers.audio_worker import process_audio_pipeline
+    background_tasks.add_task(process_audio_pipeline, job_id, file_path)
+
+    return {
+        "success": True,
+        "data": job.to_response_dict(),
+    }
+
+
+# ─── Job Status ───────────────────────────────────────────────
+
+@router.get("/status/{job_id}")
+async def get_job_status(job_id: str, db: Session = Depends(get_db)):
+    """Poll job status and results."""
+    job = crud.get_job(db, job_id)
+    if not job:
+        return JSONResponse(
+            status_code=404,
+            content={"success": False, "error": "Job not found"}
+        )
+    return {"success": True, "data": job.to_response_dict()}
+
+
+# ─── List Jobs ────────────────────────────────────────────────
+
+@router.get("/jobs")
+async def list_jobs(
+    db: Session = Depends(get_db),
+    current_user: Optional[dict] = Depends(get_current_user),
+):
+    """List all jobs."""
+    user_id = current_user["sub"] if current_user else None
+    jobs = crud.list_jobs(db, user_id=user_id)
+
+    return {
+        "success": True,
+        "data": {
+            job.job_id: {
+                "status": job.status,
+                "domain": job.domain,
+                "processing_time": job.processing_time,
+                "created_at": job.created_at.isoformat() if job.created_at else None
+            }
+            for job in jobs
+        }
+    }
+
+
+# ─── Voice Models Discovery ───────────────────────────────────
+
+@router.get("/voice-models")
+async def list_voice_models():
+    """Return the available TTS voice models."""
+    return {"success": True, "data": {"voice_models": get_voice_models()}}
+
+
+# ─── Audio Summary ────────────────────────────────────────────
+
+@router.get("/audio-summary/{job_id}")
+async def get_audio_summary(
+    job_id: str,
+    voice: str = Query("us", description="Voice model ID: 'us', 'uk', or 'au'"),
+    db: Session = Depends(get_db),
+):
+    """Retrieve or generate TTS audio summary for a completed job.
+    
+    Supports multiple voice models via the `voice` query parameter:
+    - us  → Standard American English (default)
+    - uk  → British English accent
+    - au  → Australian English accent
+    """
+    job = crud.get_job(db, job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Job not found"})
+
+    if job.status != "completed":
+        return JSONResponse(status_code=400, content={"success": False, "error": "Job not completed yet"})
+
+    # Each (job, voice) pair has its own cached file
+    audio_path = os.path.join(settings.UPLOAD_DIR, "audio_summaries", f"{job_id}_{voice}.mp3")
+
+    if not os.path.exists(audio_path):
+        # Generate on the fly for this voice
+        structured_data_dict = job.structured_data
+        audio_path = generate_summary_audio(job_id, structured_data_dict, voice=voice)
+
+    if not audio_path or not os.path.exists(audio_path):
+        return JSONResponse(status_code=500, content={"success": False, "error": "Failed to generate audio summary"})
+
+    return FileResponse(
+        audio_path,
+        media_type="audio/mpeg",
+        filename=f"summary_{job_id}_{voice}.mp3",
+    )
+
+
+# ─── Download Report ──────────────────────────────────────────
+
+@router.get("/download-report/{job_id}")
+async def download_report(job_id: str, db: Session = Depends(get_db)):
+    """Download the full analysis report as a readable TXT file."""
+    job = crud.get_job(db, job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Job not found"})
+
+    if job.status != "completed":
+        return JSONResponse(status_code=400, content={"success": False, "error": "Job not completed yet"})
+
+    report = job.to_response_dict()
+    sd = report.get("structured_data", {}) or {}
+
+    # Build human-readable text report
+    lines = []
+    lines.append("=" * 60)
+    lines.append("  VOICEINTEL ONLINE — MEETING INTELLIGENCE REPORT")
+    lines.append("=" * 60)
+    lines.append("")
+    lines.append(f"  Job ID      : {job_id[:8]}")
+    lines.append(f"  Domain      : {report.get('domain', 'N/A')}")
+    lines.append(f"  Words       : {report.get('word_count', 0)}")
+    lines.append(f"  Duration    : {int((report.get('duration_seconds', 0) or 0) // 60)}m {int((report.get('duration_seconds', 0) or 0) % 60)}s")
+    lines.append(f"  Confidence  : {((report.get('confidence_score', 0) or 0) * 100):.1f}%")
+    lines.append(f"  Processed   : {report.get('completed_at', 'N/A')}")
+    lines.append("")
+
+    # Executive Summary
+    if sd.get("executive_summary"):
+        lines.append("-" * 60)
+        lines.append("  EXECUTIVE SUMMARY")
+        lines.append("-" * 60)
+        lines.append("")
+        lines.append(sd["executive_summary"])
+        lines.append("")
+
+    # Key Points
+    key_points = sd.get("key_points", [])
+    if key_points:
+        lines.append("-" * 60)
+        lines.append("  KEY POINTS")
+        lines.append("-" * 60)
+        lines.append("")
+        for i, point in enumerate(key_points, 1):
+            lines.append(f"  {i}. {point}")
+        lines.append("")
+
+    # Action Items
+    action_items = sd.get("action_items", [])
+    if action_items:
+        lines.append("-" * 60)
+        lines.append("  ACTION ITEMS")
+        lines.append("-" * 60)
+        lines.append("")
+        for i, item in enumerate(action_items, 1):
+            task = item.get("task") or item.get("title") or "Action"
+            assignee = item.get("assignee", "")
+            line = f"  [ ] {i}. {task}"
+            if assignee:
+                line += f"  —  Assigned to: {assignee}"
+            lines.append(line)
+        lines.append("")
+
+    # Deadlines
+    deadlines = sd.get("deadlines", [])
+    if deadlines:
+        lines.append("-" * 60)
+        lines.append("  DEADLINES")
+        lines.append("-" * 60)
+        lines.append("")
+        for d in deadlines:
+            if isinstance(d, dict):
+                lines.append(f"  • {d.get('description', d.get('task', str(d)))}")
+            else:
+                lines.append(f"  • {d}")
+        lines.append("")
+
+    # Full Transcription
+    transcript = report.get("transcript", "")
+    if transcript:
+        lines.append("-" * 60)
+        lines.append("  FULL TRANSCRIPTION")
+        lines.append("-" * 60)
+        lines.append("")
+        lines.append(transcript)
+        lines.append("")
+
+    lines.append("=" * 60)
+    lines.append("  Generated by VoiceIntel Online")
+    lines.append("=" * 60)
+
+    full_text = "\n".join(lines)
+
+    # Save report
+    report_path = os.path.join(settings.UPLOAD_DIR, "reports", f"report_{job_id}.txt")
+    os.makedirs(os.path.dirname(report_path), exist_ok=True)
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(full_text)
+
+    return FileResponse(
+        report_path,
+        media_type="text/plain; charset=utf-8",
+        filename=f"VoiceIntel_Report_{job_id[:8]}.txt",
+        headers={"Content-Disposition": f"attachment; filename=VoiceIntel_Report_{job_id[:8]}.txt"}
+    )
+
+
+# ─── Meeting Semantic Search (single, deduplicated route) ────
+
+@router.get("/search-meetings")
+async def search_meetings_endpoint(
+    q: str = Query(..., description="Search query"),
+    n: int = Query(5, ge=1, le=20, description="Number of results"),
+    db: Session = Depends(get_db),
+    current_user: Optional[dict] = Depends(get_current_user),
+):
+    """Search past meeting transcripts semantically.
+    Cross-references results with the database to flag unavailable jobs.
+    """
+    if not q.strip():
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "error": "Search query cannot be empty"}
+        )
+
+    user_id = current_user["sub"] if current_user else None
+    results = search_meetings(q, n_results=n)
+    filtered_results = []
+
+    # Cross-reference with database to check job availability
+    for result in results:
+        job = crud.get_job(db, result["job_id"])
+        if job and job.status == "completed":
+            if user_id and job.user_id != user_id:
+                continue # Skip other users' meetings
+            result["job_available"] = True
+            result["domain"] = job.domain
+            result["created_at"] = job.created_at.isoformat() if job.created_at else None
+            filtered_results.append(result)
+        else:
+            # If job not found or not completed, skip or mark unavailable
+            if not user_id or (job and job.user_id == user_id):
+                result["job_available"] = False
+                filtered_results.append(result)
+
+    return {
+        "success": True,
+        "data": {
+            "query": q,
+            "total_results": len(filtered_results),
+            "results": filtered_results,
+        }
+    }
+
+
+
+# ─── Progress Stream (SSE) — Redis-backed ───────────────────
+
+@router.get("/stream/{job_id}")
+async def stream_progress(job_id: str):
+    """Server-Sent Events endpoint for real-time pipeline progress.
+    Reads progress from Redis (visible across all processes).
+    """
+    from sse_starlette.sse import EventSourceResponse
+
+    async def event_generator():
+        while True:
+            progress = get_progress(job_id)
+            yield {
+                "event": "progress",
+                "data": json.dumps(progress, default=str),
+            }
+
+            if progress.get("phase") in ("completed", "failed"):
+                break
+
+            await asyncio.sleep(1)
+
+    return EventSourceResponse(event_generator())
+
+
+# ─── Ask AI Intelligence (Groq) ─────────────────────────────
+
+@router.post("/ask-ai")
+@limiter.limit("20/minute")
+async def ask_ai(request: Request, db: Session = Depends(get_db)):
+    """Chat with AI Intelligence via Groq (with meeting context)"""
+    try:
+        data = await request.json()
+        prompt = data.get("prompt", "")
+        job_id = data.get("job_id")
+        
+        if not prompt:
+            return JSONResponse(status_code=400, content={"success": False, "error": "Prompt required"})
+
+        # Build context from meeting transcript if job_id is provided
+        context_str = ""
+        if job_id:
+            job = crud.get_job(db, job_id)
+            if job and job.transcript:
+                context_str = f"\n\nCONTEXT FROM CURRENT MEETING:\n{job.transcript[:5000]}"
+
+        from groq import Groq
+        system = (
+            "You are VoiceIntel AI, acting consistently as an elite Meeting Head and a Strategic Manager across various sector industries. "
+            "Your persona is that of a high-level executive who provides professional analysis, industry management insights, and strategic meeting coordination. "
+            "STRICT RULE: You must ONLY answer questions related to meetings, business strategy, cross-industry management, or professional context. "
+            "If the user asks questions outside of this professional executive scope, politely decline and indicate you are optimized only for Meeting Intelligence and Industry Management."
+            f"{context_str}"
+        )
+        
+        client = Groq(api_key=settings.GROQ_API_KEY)
+        completion = client.chat.completions.create(
+            model=settings.LLM_MODEL,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.3,
+            max_tokens=2000,
+            timeout=settings.LLM_TIMEOUT,
+        )
+        reply = completion.choices[0].message.content
+        return {"success": True, "data": {"response": reply}}
+    except Exception as e:
+        logger.error(f"AI Chat Error: {e}")
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+
+
+# ─── Admin Metrics ───────────────────────────────────────────
+
+@router.get("/admin/metrics")
+async def admin_metrics():
+    """Get operational metrics (job times, failure rates, etc.)."""
+    return {
+        "success": True,
+        "data": get_metrics_summary(),
+    }

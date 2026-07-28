@@ -1,0 +1,944 @@
+{
+  "name": "VoiceIntel Telegram Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "8b33fec1-d7a6-4010-b4ad-a09931edcaa2",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        480
+      ],
+      "webhookId": "c2203505-39fe-4a51-8c34-1370862ebcb7",
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.voice }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty"
+                    },
+                    "id": "cond-voice"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "Voice Message"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "/search",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "cond-search"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "Search Command"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty"
+                    },
+                    "id": "cond-text"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "Text Message"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.document }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty"
+                    },
+                    "id": "cond-doc-1"
+                  },
+                  {
+                    "leftValue": "={{ $json.message.document.mime_type }}",
+                    "rightValue": "audio/",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "cond-doc-2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "Audio Document"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9a1c30a8-8348-4f39-9e28-a6001e907bdd",
+      "name": "Detect Message Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        720,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "6e7c1daa-2696-4e09-ac13-74b2c50b7eb0",
+      "name": "Get Voice File Info",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        280
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.document.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "18e219e9-8efc-49c0-966b-68b2e6e484bc",
+      "name": "Get Audio Doc File Info",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        680
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "file_url",
+              "value": "=https://api.telegram.org/file/bot{{ $credentials.telegramApi.accessToken }}/{{ $json.file_path }}",
+              "type": "string"
+            },
+            {
+              "id": "id-2",
+              "name": "chat_id",
+              "value": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+              "type": "string"
+            },
+            {
+              "id": "id-3",
+              "name": "file_name",
+              "value": "=voice_{{ Date.now() }}.ogg",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prep-voice-url",
+      "name": "Prepare Voice URL",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "file_url",
+              "value": "=https://api.telegram.org/file/bot{{ $credentials.telegramApi.accessToken }}/{{ $json.file_path }}",
+              "type": "string"
+            },
+            {
+              "id": "id-2",
+              "name": "chat_id",
+              "value": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+              "type": "string"
+            },
+            {
+              "id": "id-3",
+              "name": "file_name",
+              "value": "={{ $('Telegram Trigger').item.json.message.document.file_name }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prep-doc-url",
+      "name": "Prepare Doc URL",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        680
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "merge-audio-inputs",
+      "name": "Merge Audio Inputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1440,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id || $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "🎙 *Audio received!*\n⏳ VoiceIntel is processing your audio through our AI pipeline...\n\n_Transcribing → Context Retrieval → Deep Analysis → Indexing_\n\nI'll send you the results when ready.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-processing-msg",
+      "name": "Send Processing Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        360
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.VOICEINTEL_URL || 'http://localhost:8000' }}/webhook/upload-from-url",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file_url",
+              "value": "={{ $('Merge Audio Inputs').item.json.file_url }}"
+            },
+            {
+              "name": "chat_id",
+              "value": "={{ $('Merge Audio Inputs').item.json.chat_id }}"
+            },
+            {
+              "name": "file_name",
+              "value": "={{ $('Merge Audio Inputs').item.json.file_name }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "upload-to-voiceintel",
+      "name": "Send to VoiceIntel API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1680,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "wait-initial",
+      "name": "Wait for Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VOICEINTEL_URL || 'http://localhost:8000' }}/status/{{ $('Send to VoiceIntel API').item.json.job_id }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "poll-status",
+      "name": "Check Job Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2160,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-complete",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-complete",
+      "name": "Is Job Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VOICEINTEL_URL || 'http://localhost:8000' }}/webhook/job-result/{{ $('Send to VoiceIntel API').item.json.job_id }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "get-results",
+      "name": "Get Formatted Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2640,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Merge Audio Inputs').item.json.chat_id || $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-results",
+      "name": "Send Results to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2880,
+        440
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-failed",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-failed",
+      "name": "Is Job Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2640,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Merge Audio Inputs').item.json.chat_id || $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "❌ *Processing Failed*\n\nSorry, VoiceIntel couldn't process your audio.\nError: {{ $json.error || 'Unknown error' }}\n\nPlease try again with a different file.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-failure",
+      "name": "Send Failure Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2880,
+        600
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "wait-retry",
+      "name": "Wait & Retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        820
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "search_query",
+              "value": "={{ $json.message.text.replace('/search ', '').replace('/search', '').trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "id-2",
+              "name": "chat_id",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-search",
+      "name": "Extract Search Query",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VOICEINTEL_URL || 'http://localhost:8000' }}/webhook/search",
+        "qs": {
+          "q": "={{ $json.search_query }}",
+          "n": "5"
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "search-voiceintel",
+      "name": "Search VoiceIntel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1200,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Extract Search Query').item.json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-search-results",
+      "name": "Send Search Results",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        480
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "user_message",
+              "value": "={{ $json.message.text }}",
+              "type": "string"
+            },
+            {
+              "id": "id-2",
+              "name": "chat_id",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prep-text-msg",
+      "name": "Prepare Text Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.user_message }}",
+        "options": {
+          "systemMessage": "You are VoiceIntel AI, acting as an elite Meeting Intelligence Assistant and Strategic Manager.\n\nYour persona is that of a high-level executive who provides:\n- Professional meeting analysis & industry insights\n- Strategic coordination & management advice\n- Cross-industry management intelligence\n\nRules:\n1. ONLY answer questions related to meetings, business strategy, management, or professional context\n2. If asked unrelated questions, politely decline and indicate you're optimized for Meeting Intelligence\n3. Be concise, professional, and actionable in your responses\n4. Use bullet points and structured formatting when helpful\n\nAvailable Telegram commands users can use:\n- Send a voice message or audio file → Full AI analysis pipeline\n- /search <query> → Search past meeting transcripts\n- Text message → Chat with VoiceIntel AI (you)"
+        }
+      },
+      "id": "ai-agent",
+      "name": "VoiceIntel AI Chat",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1200,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "id": "groq-model",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        1080
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "8i1UH6wq7N7UlT8H",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Text Message').item.json.chat_id }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-ai-reply",
+      "name": "Send AI Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        880
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "yanuHgkzIbHlOyc2",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Detect Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Message Type": {
+      "main": [
+        [
+          {
+            "node": "Get Voice File Info",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Search Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Text Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Audio Doc File Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Voice File Info": {
+      "main": [
+        [
+          {
+            "node": "Prepare Voice URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Audio Doc File Info": {
+      "main": [
+        [
+          {
+            "node": "Prepare Doc URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Voice URL": {
+      "main": [
+        [
+          {
+            "node": "Merge Audio Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Doc URL": {
+      "main": [
+        [
+          {
+            "node": "Merge Audio Inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Audio Inputs": {
+      "main": [
+        [
+          {
+            "node": "Send Processing Message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send to VoiceIntel API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to VoiceIntel API": {
+      "main": [
+        [
+          {
+            "node": "Wait for Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Processing": {
+      "main": [
+        [
+          {
+            "node": "Check Job Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Job Status": {
+      "main": [
+        [
+          {
+            "node": "Is Job Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Job Complete?": {
+      "main": [
+        [
+          {
+            "node": "Get Formatted Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Job Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Formatted Results": {
+      "main": [
+        [
+          {
+            "node": "Send Results to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Job Failed?": {
+      "main": [
+        [
+          {
+            "node": "Send Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait & Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait & Retry": {
+      "main": [
+        [
+          {
+            "node": "Check Job Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Search Query": {
+      "main": [
+        [
+          {
+            "node": "Search VoiceIntel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search VoiceIntel": {
+      "main": [
+        [
+          {
+            "node": "Send Search Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Text Message": {
+      "main": [
+        [
+          {
+            "node": "VoiceIntel AI Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VoiceIntel AI Chat": {
+      "main": [
+        [
+          {
+            "node": "Send AI Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "VoiceIntel AI Chat",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Processing Message": {
+      "main": [
+        []
+      ]
+    },
+    "Send Results to Telegram": {
+      "main": [
+        []
+      ]
+    },
+    "Send Failure Message": {
+      "main": [
+        []
+      ]
+    },
+    "Send Search Results": {
+      "main": [
+        []
+      ]
+    },
+    "Send AI Reply": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
