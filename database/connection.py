@@ -19,15 +19,16 @@ os.makedirs("data", exist_ok=True)
 # Build engine based on database type
 db_url = settings.active_database_url
 
-if db_url.startswith("sqlite"):
-    # SQLite mode — local development fallback
+if db_url.startswith("sqlite") or "[YOUR-PASSWORD]" in db_url or "YOUR_PASSWORD_HERE" in db_url:
+    # SQLite mode — local development & safe fallback
+    db_url = settings.DATABASE_URL_SQLITE
     os.makedirs(os.path.dirname(db_url.replace("sqlite:///", "")) or ".", exist_ok=True)
     engine = create_engine(
         db_url,
         connect_args={"check_same_thread": False},  # Required for SQLite
         echo=settings.DEBUG,
     )
-    logger.info("Database: SQLite (local development mode)")
+    logger.info("Database: SQLite (local development / safe fallback mode)")
 else:
     # PostgreSQL mode — production
     engine = create_engine(
