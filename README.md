@@ -4,6 +4,7 @@
 
 **Transform Raw Audio & Meetings into Actionable Intelligence using Speech AI, RAG Memory, & Multi-Stage LLM Pipelines.**
 
+[![Live Web Application](https://img.shields.io/badge/Live_Web_App-voiceintel--ai.vercel.app-4F46E5?style=for-the-badge&logo=vercel&logoColor=white)](https://voiceintel-ai.vercel.app)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Groq](https://img.shields.io/badge/Groq-Cloud_AI-F50057?style=for-the-badge)](https://groq.com)
