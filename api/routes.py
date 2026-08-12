@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, UploadFile, File, Request, Depends, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from typing import Optional
 
@@ -70,17 +71,41 @@ async def help_page(request: Request):
 # ─── Health Check ──────────────────────────────────────────────
 
 @router.get("/health")
-async def health_check():
-    """Health check endpoint with LLM and infrastructure status."""
+async def health_check(db: Session = Depends(get_db)):
+    """Health check endpoint with LLM and database status."""
     llm_health = check_llm_health()
+
+    # Check database status
+    db_status = "healthy"
+    db_type = "sqlite" if settings.USE_SQLITE else "postgresql"
+    fallback_active = False
+
+    try:
+        db.execute(text("SELECT 1"))
+        # Check if the connection has fallen back to sqlite
+        from database.connection import engine
+        if engine.url.drivername == "sqlite" and not settings.USE_SQLITE:
+            db_type = "sqlite"
+            fallback_active = True
+    except Exception as e:
+        db_status = "unhealthy"
+        logger.error(f"Database health check query failed: {e}")
+
+    overall_status = "healthy"
+    if llm_health.get("status") != "healthy" or db_status != "healthy":
+        overall_status = "degraded"
 
     return {
         "success": True,
         "data": {
-            "status": "healthy",
+            "status": overall_status,
             "version": settings.API_VERSION,
             "llm": llm_health,
-            "database": "sqlite" if settings.USE_SQLITE else "postgresql",
+            "database": {
+                "status": db_status,
+                "type": db_type,
+                "fallback_active": fallback_active,
+            },
             "task_queue": "background_tasks",
         }
     }
