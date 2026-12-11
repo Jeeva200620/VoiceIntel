@@ -253,7 +253,7 @@ function renderResults(data) {
             </div>
             <div class="flex items-center gap-3 ml-auto">
                 <span id="voiceLoadingIndicator" class="hidden text-[11px] text-primary font-mono flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span> Generating...</span>
-                <audio id="voiceAudioPlayer" controls class="h-9 w-52 rounded-full" style="color-scheme:light" src="/audio-summary/${data.job_id}?voice=us"></audio>
+                <audio id="voiceAudioPlayer" controls class="h-9 w-52 rounded-full" style="color-scheme:light"></audio>
             </div>
         </div>
     </div>
@@ -287,28 +287,39 @@ function renderResults(data) {
     window._lastResultData = data;
     elements.resultsSection.scrollIntoView({ behavior: 'smooth' });
 
-    // Auto-load sidebar voice player with current job audio
+    // Auto-load sidebar & results voice players via authenticated fetch()
+    const loadAuthAudio = async (playerEl, url, loaderEl) => {
+        if (!playerEl) return;
+        if (loaderEl) loaderEl.classList.remove('hidden');
+        try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            if (playerEl._blobUrl) URL.revokeObjectURL(playerEl._blobUrl);
+            const blobUrl = URL.createObjectURL(blob);
+            playerEl._blobUrl = blobUrl;
+            playerEl.src = blobUrl;
+            playerEl.load();
+        } catch (err) {
+            console.error('Audio summary load failed:', err);
+        } finally {
+            if (loaderEl) loaderEl.classList.add('hidden');
+        }
+    };
+    window._loadAuthAudio = loadAuthAudio;
+
     const sidebarPlayer = document.getElementById('sidebarVoicePlayer');
     const sidebarNoJob = document.getElementById('sidebarVoiceNoJobMsg');
     const sidebarDot = document.getElementById('sidebarVoiceLoadingDot');
     if (sidebarPlayer && data.job_id) {
         if (sidebarNoJob) sidebarNoJob.classList.add('hidden');
-        if (sidebarDot) sidebarDot.classList.remove('hidden');
-        sidebarPlayer.src = `/audio-summary/${data.job_id}?voice=${currentVoice}`;
-        sidebarPlayer.load();
-        sidebarPlayer.addEventListener('canplay', () => {
-            if (sidebarDot) sidebarDot.classList.add('hidden');
-        }, { once: true });
+        loadAuthAudio(sidebarPlayer, `/audio-summary/${data.job_id}?voice=${currentVoice}`, sidebarDot);
     }
 
-    // Show loading indicator on results voice player while audio fetches
     const resultsLoader = document.getElementById('voiceLoadingIndicator');
     const resultsPlayer = document.getElementById('voiceAudioPlayer');
-    if (resultsLoader && resultsPlayer) {
-        resultsLoader.classList.remove('hidden');
-        resultsPlayer.addEventListener('canplay', () => {
-            resultsLoader.classList.add('hidden');
-        }, { once: true });
+    if (resultsPlayer && data.job_id) {
+        loadAuthAudio(resultsPlayer, `/audio-summary/${data.job_id}?voice=${currentVoice}`, resultsLoader);
     }
 
     // Update notification bell with action items from this meeting
@@ -376,10 +387,9 @@ function setupCompatibility() {
         document.getElementById(`sidebar-pill-${voice}`)?.classList.add('active');
         const player = document.getElementById('sidebarVoicePlayer');
         const dot = document.getElementById('sidebarVoiceLoadingDot');
-        if (dot) dot.classList.remove('hidden');
-        player.src = `/audio-summary/${currentJobId}?voice=${voice}`;
-        player.load();
-        player.addEventListener('canplay', () => dot?.classList.add('hidden'), { once: true });
+        if (window._loadAuthAudio) {
+            window._loadAuthAudio(player, `/audio-summary/${currentJobId}?voice=${voice}`, dot);
+        }
     };
     window.loadArchive = async (id) => {
         try {
@@ -389,22 +399,26 @@ function setupCompatibility() {
         } catch(e) { console.error(e); }
     };
     window.resetUI = resetUI;
-    window.downloadReport = (id) => {
-        const a = document.createElement('a');
-        a.href = `/download-report/${id}`;
-        a.download = `VoiceIntel_Report_${id.substring(0, 8)}.txt`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+    const downloadAuthFile = async (url, filename) => {
+        try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(blobUrl);
+        } catch (err) {
+            console.error('Download failed:', err);
+            alert('Download failed. Please try again.');
+        }
     };
-    window.downloadAudio = (jobId) => {
-        const a = document.createElement('a');
-        a.href = `/audio-summary/${jobId}?voice=${currentVoice}`;
-        a.download = `VoiceIntel_Summary_${jobId.substring(0, 8)}.mp3`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-    };
+    window.downloadReport = (id) => downloadAuthFile(`/download-report/${id}`, `VoiceIntel_Report_${id.substring(0, 8)}.txt`);
+    window.downloadAudio = (jobId) => downloadAuthFile(`/audio-summary/${jobId}?voice=${currentVoice}`, `VoiceIntel_Summary_${jobId.substring(0, 8)}.mp3`);
     window.selectVoice = (jobId, voice, btn) => {
         currentVoice = voice;
         document.querySelectorAll('.voice-pill-btn').forEach(b => {
@@ -414,10 +428,9 @@ function setupCompatibility() {
         btn.classList.add('border-primary/30', 'bg-primary-container/50', 'text-primary');
         const loader = document.getElementById('voiceLoadingIndicator');
         const player = document.getElementById('voiceAudioPlayer');
-        if (loader) loader.classList.remove('hidden');
-        player.src = `/audio-summary/${jobId}?voice=${voice}`;
-        player.load();
-        player.addEventListener('canplay', () => loader?.classList.add('hidden'), { once: true });
+        if (window._loadAuthAudio) {
+            window._loadAuthAudio(player, `/audio-summary/${jobId}?voice=${voice}`, loader);
+        }
     };
 }
 
