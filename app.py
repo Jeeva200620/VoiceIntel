@@ -77,11 +77,12 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# CORS middleware
+# CORS middleware (never combine wildcard "*" origins with allow_credentials=True)
+_cors_origins = settings.allowed_cors_origins_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_cors_origins_list,
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=(_cors_origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -37,8 +37,29 @@
             }
         }
 
+        const showWakeBanner = (show) => {
+            let banner = document.getElementById('vi-wakeup-banner');
+            if (!show) {
+                if (banner) banner.remove();
+                return;
+            }
+            if (!banner && document.body) {
+                banner = document.createElement('div');
+                banner.id = 'vi-wakeup-banner';
+                banner.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;background:#1e293b;color:#f8fafc;padding:10px 14px;border-radius:8px;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,0.25);border:1px solid #334155;';
+                banner.textContent = 'Waking up server (free-tier cold start, ~20–30s)...';
+                document.body.appendChild(banner);
+            }
+        };
+
         try {
-            const response = await originalFetch(url, options);
+            let response = await originalFetch(url, options);
+            if ([502, 503, 504].includes(response.status) && !options._retriedColdStart) {
+                showWakeBanner(true);
+                await new Promise(r => setTimeout(r, 4000));
+                response = await originalFetch(url, { ...options, _retriedColdStart: true });
+                showWakeBanner(false);
+            }
             if (response.status === 401) {
                 // Clear token and force redirect
                 localStorage.removeItem('access_token');
@@ -48,6 +69,20 @@
             }
             return response;
         } catch (error) {
+            if (!options._retriedColdStart) {
+                try {
+                    showWakeBanner(true);
+                    await new Promise(r => setTimeout(r, 4000));
+                    const retryResp = await originalFetch(url, { ...options, _retriedColdStart: true });
+                    showWakeBanner(false);
+                    return retryResp;
+                } catch (retryErr) {
+                    showWakeBanner(false);
+                    console.error('Fetch intercept retry error:', retryErr);
+                    throw retryErr;
+                }
+            }
+            showWakeBanner(false);
             console.error('Fetch intercept error:', error);
             throw error;
         }

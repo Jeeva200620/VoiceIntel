@@ -19,6 +19,8 @@ from services.llm_service import analyze_transcript
 from services.rag_service import index_transcript, query_context
 from services.progress_service import update_progress, get_progress
 from services.metrics_service import record_job_start, record_phase_duration, record_job_completion, record_failure
+from core.config import settings
+from core.privacy import redact_sensitive_text
 from core.logging_config import get_logger
 
 import logging
@@ -38,6 +40,8 @@ def process_audio_pipeline(job_id: str, file_path: str):
 
     db = SessionLocal()
     start_time = time.time()
+    job_record_init = crud.get_job(db, job_id)
+    job_user_id = job_record_init.user_id if job_record_init else None
 
     # Record metrics
     record_job_start(job_id)
@@ -72,13 +76,19 @@ def process_audio_pipeline(job_id: str, file_path: str):
         update_progress(job_id, "transcribing", 30, partial_transcript=transcript[:500])
         trace_logger.info(f"Phase 1 complete: {word_count} words, {duration:.0f}s duration ({phase_duration:.1f}s)")
 
+        llm_transcript = (
+            redact_sensitive_text(transcript, settings.confidential_terms_list)
+            if settings.PRIVACY_REDACT_PII
+            else transcript
+        )
+
         # === PHASE 2: RAG Context Retrieval ===
         phase_start = time.time()
         update_progress(job_id, "retrieving_context", 40)
         trace_logger.info("Phase 2: Retrieving contextual data...")
 
         try:
-            context = query_context(transcript)
+            context = query_context(llm_transcript, user_id=job_user_id)
         except Exception as e:
             trace_logger.warning(f"RAG context retrieval failed (non-fatal): {e}")
             context = []  # RAG failure is non-fatal — continue with empty context
@@ -93,7 +103,7 @@ def process_audio_pipeline(job_id: str, file_path: str):
         trace_logger.info("Phase 3: Running LLM analysis...")
 
         try:
-            analysis_result = analyze_transcript(transcript, context=context)
+            analysis_result = analyze_transcript(llm_transcript, context=context)
         except Exception as e:
             phase_duration = time.time() - phase_start
             record_phase_duration(job_id, "llm", phase_duration)
@@ -113,7 +123,12 @@ def process_audio_pipeline(job_id: str, file_path: str):
         trace_logger.info("Phase 4: Indexing transcript for future context...")
 
         try:
-            index_transcript(job_id, transcript)
+            index_transcript(
+                job_id,
+                llm_transcript,
+                domain=analysis_result["domain"],
+                user_id=job_user_id,
+            )
         except Exception as e:
             trace_logger.warning(f"RAG indexing failed (non-fatal): {e}")
             record_failure(job_id, "indexing", str(e))
@@ -126,10 +141,11 @@ def process_audio_pipeline(job_id: str, file_path: str):
         # === Update Job in Database ===
         total_time = time.time() - start_time
         update_progress(job_id, "completed", 100)
+        stored_transcript = None if settings.PRIVACY_EPHEMERAL_TRANSCRIPT else llm_transcript
         crud.update_job(
             db, job_id,
             status="completed",
-            transcript=transcript,
+            transcript=stored_transcript,
             confidence_score=confidence,
             domain=analysis_result["domain"],
             duration_seconds=duration,
@@ -179,20 +195,14 @@ def process_audio_pipeline(job_id: str, file_path: str):
                     if u and u.email:
                         recipient_email = u.email
 
-            # Fallback to active account email in database if missing
-            if not recipient_email:
-                from models.user import UserRecord
-                owner = db.query(UserRecord).filter(UserRecord.email.isnot(None)).first()
-                if owner and owner.email:
-                    recipient_email = owner.email
-
+            # Only email the verified job owner — never fall back to another user's email
             if recipient_email:
                 send_summary_email(
                     to_email=recipient_email,
                     job_id=job_id,
                     domain=analysis_result["domain"],
                     structured_data=sd_dict,
-                    transcript=transcript
+                    transcript=stored_transcript or ""
                 )
                 trace_logger.info(f"Summary email dispatched to {recipient_email}")
         except Exception as e:

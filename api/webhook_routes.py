@@ -13,25 +13,35 @@ Endpoints:
 import os
 import uuid
 import httpx
-from fastapi import APIRouter, Depends, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, Query, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.logging_config import get_logger
+from core.rate_limiter import limiter
+from core.security import verify_api_key
 from database.connection import get_db
 from database import crud
 from services.rag_service import search_meetings
 
 logger = get_logger("webhook")
 
-webhook_router = APIRouter(prefix="/webhook", tags=["Webhook — n8n Integration"])
+webhook_router = APIRouter(
+    prefix="/webhook",
+    tags=["Webhook — n8n Integration"],
+    dependencies=[Depends(verify_api_key)],
+)
+
+_ALLOWED_TELEGRAM_PREFIX = "https://api.telegram.org/file/bot"
 
 
 # ─── Upload from URL (n8n sends Telegram file URL) ──────────
 
 @webhook_router.post("/upload-from-url")
+@limiter.limit("10/minute")
 async def upload_from_url(
+    request: Request,
     request_data: dict = None,
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db),
@@ -64,6 +74,12 @@ async def upload_from_url(
                 content={"success": False, "error": "file_url is required"}
             )
 
+        if not file_url.startswith(_ALLOWED_TELEGRAM_PREFIX):
+            return JSONResponse(
+                status_code=400,
+                content={"success": False, "error": "Invalid file_url: only Telegram Bot file URLs are permitted"}
+            )
+
         # Determine extension
         ext = os.path.splitext(file_name)[1].lower()
         if not ext:
@@ -82,6 +98,11 @@ async def upload_from_url(
                 return JSONResponse(
                     status_code=400,
                     content={"success": False, "error": f"Failed to download file from URL (HTTP {response.status_code})"}
+                )
+            if len(response.content) > settings.max_file_size_bytes:
+                return JSONResponse(
+                    status_code=413,
+                    content={"success": False, "error": f"File exceeds maximum size of {settings.MAX_FILE_SIZE_MB}MB"}
                 )
             with open(file_path, "wb") as f:
                 f.write(response.content)

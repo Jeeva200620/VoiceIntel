@@ -87,7 +87,28 @@ except ImportError:
 
 # ─── LLM Call Function (with retry) ─────────────────────────
 
-FALLBACK_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768", "gemma2-9b-it"]
+FALLBACK_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+
+
+def _call_gemini_fallback(system_prompt: str, user_prompt: str, json_mode: bool = True) -> str:
+    """Optional free-tier Gemini API fallback when Groq is unavailable or rate-limited."""
+    import requests
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    )
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {"temperature": 0.1},
+    }
+    if json_mode:
+        payload["generationConfig"]["responseMimeType"] = "application/json"
+
+    resp = requests.post(url, json=payload, timeout=settings.LLM_TIMEOUT)
+    resp.raise_for_status()
+    data = resp.json()
+    return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
 @retry(
@@ -135,12 +156,22 @@ def _call_llm(
             return completion.choices[0].message.content
         except Exception as e:
             err_msg = str(e).lower()
-            if "429" in err_msg or "rate limit" in err_msg or "tokens per day" in err_msg:
-                logger.warning(f"Groq rate limit hit on model '{m}'. Falling back to next available model...")
+            if (
+                "429" in err_msg
+                or "rate limit" in err_msg
+                or "tokens per day" in err_msg
+                or "404" in err_msg
+                or "model_not_found" in err_msg
+            ):
+                logger.warning(f"Groq model '{m}' unavailable/rate-limited. Falling back to next model...")
                 last_error = e
                 continue
             else:
                 raise e
+
+    if settings.GEMINI_API_KEY:
+        logger.warning("All Groq models failed; falling back to Gemini API.")
+        return _call_gemini_fallback(system_prompt, user_prompt, json_mode=json_mode)
 
     if last_error:
         raise last_error

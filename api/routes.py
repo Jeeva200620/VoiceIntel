@@ -8,12 +8,13 @@ v3.0 Changes:
 """
 
 import os
+import glob
 import uuid
 import json
 import shutil
 import asyncio
 from datetime import datetime, timezone
-from fastapi import APIRouter, UploadFile, File, Request, Depends, Query, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Request, Depends, Query, BackgroundTasks, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
@@ -23,12 +24,14 @@ from typing import Optional
 from core.config import settings
 from core.logging_config import get_logger
 from core.rate_limiter import limiter
-from core.auth import get_current_user
+from core.auth import get_current_user, require_auth
+from core.security import verify_api_key
+from core.privacy import redact_sensitive_text
 from database.connection import get_db
 from database import crud
 
 from services.llm_service import analyze_transcript, check_llm_health
-from services.rag_service import index_transcript, query_context, search_meetings
+from services.rag_service import index_transcript, query_context, search_meetings, delete_job_vectors
 from services.tts_service import generate_summary_audio, get_voice_models
 from services.progress_service import get_progress
 from services.metrics_service import get_metrics_summary
@@ -37,6 +40,18 @@ logger = get_logger("api")
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
+
+_ALLOWED_VOICES = {"us", "uk", "au"}
+
+
+def _get_owned_job(db: Session, job_id: str, user_id: str):
+    """Fetch a job and verify that it belongs to the authenticated user."""
+    job = crud.get_job(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return job
 
 
 # ─── Web Dashboard ─────────────────────────────────────────────
@@ -71,6 +86,7 @@ async def help_page(request: Request):
 # ─── Health Check ──────────────────────────────────────────────
 
 @router.get("/health")
+@limiter.exempt
 async def health_check(db: Session = Depends(get_db)):
     """Health check endpoint with LLM and database status."""
     llm_health = check_llm_health()
@@ -120,11 +136,11 @@ async def upload_audio(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: Optional[dict] = Depends(get_current_user),
+    current_user: dict = Depends(require_auth),
 ):
     """Upload audio file for processing."""
     # Validate file extension
-    ext = os.path.splitext(file.filename)[1].lower()
+    ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in settings.allowed_extensions_set:
         return JSONResponse(
             status_code=400,
@@ -135,35 +151,51 @@ async def upload_audio(
         )
 
     job_id = str(uuid.uuid4())
-    user_id = current_user["sub"] if current_user else None
+    user_id = current_user["sub"]
 
-    # Check quota limit if authenticated
-    if user_id:
-        from models.user import UserRecord
-        user = db.query(UserRecord).filter(UserRecord.user_id == user_id).first()
-        if user:
-            if user.transcriptions_used >= user.transcriptions_limit:
-                return JSONResponse(
-                    status_code=403,
-                    content={
-                        "success": False,
-                        "error": f"Quota limit reached. You have used {user.transcriptions_used}/{user.transcriptions_limit} transcriptions. Please upgrade to the Enterprise plan."
-                    }
-                )
-            # Increment usage
-            user.transcriptions_used += 1
-            db.commit()
+    # Check quota limit
+    from models.user import UserRecord
+    user = db.query(UserRecord).filter(UserRecord.user_id == user_id).first()
+    if user:
+        if user.transcriptions_used >= user.transcriptions_limit:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "success": False,
+                    "error": f"Quota limit reached. You have used {user.transcriptions_used}/{user.transcriptions_limit} transcriptions."
+                }
+            )
+        user.transcriptions_used += 1
+        db.commit()
+
+    # Save file with streaming size check
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    file_path = os.path.join(settings.UPLOAD_DIR, f"{job_id}{ext}")
+    total_bytes = 0
+    chunk_size = 1024 * 1024  # 1 MB
+    try:
+        with open(file_path, "wb") as f:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > settings.max_file_size_bytes:
+                    f.close()
+                    if os.path.exists(file_path):
+                        os.remove(file_path)
+                    return JSONResponse(
+                        status_code=413,
+                        content={"success": False, "error": f"File exceeds maximum size of {settings.MAX_FILE_SIZE_MB}MB"}
+                    )
+                f.write(chunk)
+    except Exception:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
 
     # Create job in database
     job = crud.create_job(db, job_id, status="processing", user_id=user_id)
-
-
-    # Save file
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    file_path = os.path.join(settings.UPLOAD_DIR, f"{job_id}{ext}")
-
-    with open(file_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
 
     logger.info(f"File uploaded: {file.filename} → job {job_id}")
 
@@ -180,14 +212,15 @@ async def upload_audio(
 # ─── Job Status ───────────────────────────────────────────────
 
 @router.get("/status/{job_id}")
-async def get_job_status(job_id: str, db: Session = Depends(get_db)):
-    """Poll job status and results."""
-    job = crud.get_job(db, job_id)
-    if not job:
-        return JSONResponse(
-            status_code=404,
-            content={"success": False, "error": "Job not found"}
-        )
+@limiter.limit("120/minute")
+async def get_job_status(
+    request: Request,
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+):
+    """Poll job status and results (tenant-isolated)."""
+    job = _get_owned_job(db, job_id, current_user["sub"])
     return {"success": True, "data": job.to_response_dict()}
 
 
@@ -196,11 +229,10 @@ async def get_job_status(job_id: str, db: Session = Depends(get_db)):
 @router.get("/jobs")
 async def list_jobs(
     db: Session = Depends(get_db),
-    current_user: Optional[dict] = Depends(get_current_user),
+    current_user: dict = Depends(require_auth),
 ):
-    """List all jobs."""
-    user_id = current_user["sub"] if current_user else None
-    jobs = crud.list_jobs(db, user_id=user_id)
+    """List jobs belonging to the authenticated user."""
+    jobs = crud.list_jobs(db, user_id=current_user["sub"])
 
     return {
         "success": True,
@@ -227,21 +259,22 @@ async def list_voice_models():
 # ─── Audio Summary ────────────────────────────────────────────
 
 @router.get("/audio-summary/{job_id}")
+@limiter.limit("15/minute")
 async def get_audio_summary(
+    request: Request,
     job_id: str,
     voice: str = Query("us", description="Voice model ID: 'us', 'uk', or 'au'"),
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
 ):
-    """Retrieve or generate TTS audio summary for a completed job.
-    
-    Supports multiple voice models via the `voice` query parameter:
-    - us  → Standard American English (default)
-    - uk  → British English accent
-    - au  → Australian English accent
-    """
-    job = crud.get_job(db, job_id)
-    if not job:
-        return JSONResponse(status_code=404, content={"success": False, "error": "Job not found"})
+    """Retrieve or generate TTS audio summary for a completed job (tenant-isolated)."""
+    if voice not in _ALLOWED_VOICES:
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "error": f"Invalid voice '{voice}'. Allowed: {', '.join(sorted(_ALLOWED_VOICES))}"}
+        )
+
+    job = _get_owned_job(db, job_id, current_user["sub"])
 
     if job.status != "completed":
         return JSONResponse(status_code=400, content={"success": False, "error": "Job not completed yet"})
@@ -267,11 +300,13 @@ async def get_audio_summary(
 # ─── Download Report ──────────────────────────────────────────
 
 @router.get("/download-report/{job_id}")
-async def download_report(job_id: str, db: Session = Depends(get_db)):
-    """Download the full analysis report as a readable TXT file."""
-    job = crud.get_job(db, job_id)
-    if not job:
-        return JSONResponse(status_code=404, content={"success": False, "error": "Job not found"})
+async def download_report(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+):
+    """Download the full analysis report as a readable TXT file (tenant-isolated)."""
+    job = _get_owned_job(db, job_id, current_user["sub"])
 
     if job.status != "completed":
         return JSONResponse(status_code=400, content={"success": False, "error": "Job not completed yet"})
@@ -380,36 +415,27 @@ async def search_meetings_endpoint(
     q: str = Query(..., description="Search query"),
     n: int = Query(5, ge=1, le=20, description="Number of results"),
     db: Session = Depends(get_db),
-    current_user: Optional[dict] = Depends(get_current_user),
+    current_user: dict = Depends(require_auth),
 ):
-    """Search past meeting transcripts semantically.
-    Cross-references results with the database to flag unavailable jobs.
-    """
+    """Search past meeting transcripts semantically (tenant-isolated)."""
     if not q.strip():
         return JSONResponse(
             status_code=400,
             content={"success": False, "error": "Search query cannot be empty"}
         )
 
-    user_id = current_user["sub"] if current_user else None
-    results = search_meetings(q, n_results=n)
+    user_id = current_user["sub"]
+    results = search_meetings(q, n_results=n, user_id=user_id)
     filtered_results = []
 
-    # Cross-reference with database to check job availability
+    # Cross-reference with database to enforce ownership
     for result in results:
         job = crud.get_job(db, result["job_id"])
-        if job and job.status == "completed":
-            if user_id and job.user_id != user_id:
-                continue # Skip other users' meetings
+        if job and job.status == "completed" and job.user_id == user_id:
             result["job_available"] = True
             result["domain"] = job.domain
             result["created_at"] = job.created_at.isoformat() if job.created_at else None
             filtered_results.append(result)
-        else:
-            # If job not found or not completed, skip or mark unavailable
-            if not user_id or (job and job.user_id == user_id):
-                result["job_available"] = False
-                filtered_results.append(result)
 
     return {
         "success": True,
@@ -425,10 +451,13 @@ async def search_meetings_endpoint(
 # ─── Progress Stream (SSE) — Redis-backed ───────────────────
 
 @router.get("/stream/{job_id}")
-async def stream_progress(job_id: str):
-    """Server-Sent Events endpoint for real-time pipeline progress.
-    Reads progress from Redis (visible across all processes).
-    """
+async def stream_progress(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+):
+    """Server-Sent Events endpoint for real-time pipeline progress (tenant-isolated)."""
+    _get_owned_job(db, job_id, current_user["sub"])
     from sse_starlette.sse import EventSourceResponse
 
     async def event_generator():
@@ -451,8 +480,12 @@ async def stream_progress(job_id: str):
 
 @router.post("/ask-ai")
 @limiter.limit("20/minute")
-async def ask_ai(request: Request, db: Session = Depends(get_db)):
-    """Chat with AI Intelligence via Groq (with meeting context)"""
+async def ask_ai(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+):
+    """Chat with AI Intelligence via Groq (tenant-isolated & PII-redacted)."""
     try:
         data = await request.json()
         prompt = data.get("prompt", "")
@@ -461,12 +494,21 @@ async def ask_ai(request: Request, db: Session = Depends(get_db)):
         if not prompt:
             return JSONResponse(status_code=400, content={"success": False, "error": "Prompt required"})
 
-        # Build context from meeting transcript if job_id is provided
+        # Build context from meeting transcript if job_id is provided (verify ownership)
         context_str = ""
         if job_id:
-            job = crud.get_job(db, job_id)
-            if job and job.transcript:
-                context_str = f"\n\nCONTEXT FROM CURRENT MEETING:\n{job.transcript[:5000]}"
+            job = _get_owned_job(db, job_id, current_user["sub"])
+            if job.transcript:
+                snippet = job.transcript[:5000]
+                if settings.PRIVACY_REDACT_PII:
+                    snippet = redact_sensitive_text(snippet, settings.confidential_terms_list)
+                context_str = f"\n\nCONTEXT FROM CURRENT MEETING:\n{snippet}"
+
+        safe_prompt = (
+            redact_sensitive_text(prompt, settings.confidential_terms_list)
+            if settings.PRIVACY_REDACT_PII
+            else prompt
+        )
 
         from groq import Groq
         system = (
@@ -482,7 +524,7 @@ async def ask_ai(request: Request, db: Session = Depends(get_db)):
             model=settings.LLM_MODEL,
             messages=[
                 {"role": "system", "content": system},
-                {"role": "user", "content": prompt}
+                {"role": "user", "content": safe_prompt}
             ],
             temperature=0.3,
             max_tokens=2000,
@@ -490,17 +532,47 @@ async def ask_ai(request: Request, db: Session = Depends(get_db)):
         )
         reply = completion.choices[0].message.content
         return {"success": True, "data": {"response": reply}}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"AI Chat Error: {e}")
-        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+        return JSONResponse(status_code=500, content={"success": False, "error": "AI service temporarily unavailable"})
+
+
+# ─── Delete Job (Right-to-Be-Forgotten) ──────────────────────
+
+@router.delete("/jobs/{job_id}")
+async def delete_job_endpoint(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+):
+    """Permanently delete a job, its vectors, cached report, and TTS audio files."""
+    _get_owned_job(db, job_id, current_user["sub"])
+    delete_job_vectors(job_id)
+
+    report_path = os.path.join(settings.UPLOAD_DIR, "reports", f"report_{job_id}.txt")
+    if os.path.exists(report_path):
+        os.remove(report_path)
+
+    for audio_file in glob.glob(os.path.join(settings.UPLOAD_DIR, "audio_summaries", f"{job_id}_*.mp3")):
+        os.remove(audio_file)
+
+    crud.delete_job(db, job_id)
+    logger.info(f"Job {job_id} permanently deleted by user {current_user['sub']}")
+    return {"success": True, "data": {"deleted": job_id}}
 
 
 # ─── Admin Metrics ───────────────────────────────────────────
 
 @router.get("/admin/metrics")
-async def admin_metrics():
-    """Get operational metrics (job times, failure rates, etc.)."""
+async def admin_metrics(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_auth),
+    _api_key: Optional[str] = Depends(verify_api_key),
+):
+    """Get operational metrics (requires authentication)."""
     return {
         "success": True,
-        "data": get_metrics_summary(),
+        "data": get_metrics_summary(db),
     }

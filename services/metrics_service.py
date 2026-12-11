@@ -83,11 +83,11 @@ def record_failure(job_id: str, phase: str, error: str):
         _metrics["failure_log"].pop()
 
 
-def get_metrics_summary() -> dict:
-    """Get a summary of all operational metrics."""
+def get_metrics_summary(db=None) -> dict:
+    """Get a summary of all operational metrics (in-memory + persistent DB totals)."""
     total = _metrics["jobs_total"]
     succeeded = _metrics["jobs_succeeded"]
-    
+
     # Calculate average duration from recent completions
     recent = _metrics["completions"][:100]
     durations = [e["duration_s"] for e in recent if e.get("success")]
@@ -95,7 +95,7 @@ def get_metrics_summary() -> dict:
 
     failure_phases = {k: v for k, v in _metrics["failures_by_phase"].items() if v > 0}
 
-    return {
+    summary = {
         "total_jobs": total,
         "succeeded": succeeded,
         "failed": _metrics["jobs_failed"],
@@ -105,3 +105,22 @@ def get_metrics_summary() -> dict:
         "failures_by_phase": failure_phases,
         "recent_completions_sampled": len(durations),
     }
+
+    if db is not None:
+        try:
+            from sqlalchemy import func
+            from models.database import JobRecord
+            db_total = db.query(func.count(JobRecord.job_id)).scalar() or 0
+            db_completed = db.query(func.count(JobRecord.job_id)).filter(JobRecord.status == "completed").scalar() or 0
+            db_failed = db.query(func.count(JobRecord.job_id)).filter(JobRecord.status == "failed").scalar() or 0
+            db_avg = db.query(func.avg(JobRecord.processing_time)).filter(JobRecord.status == "completed").scalar()
+            summary["persistent"] = {
+                "total_jobs": db_total,
+                "completed": db_completed,
+                "failed": db_failed,
+                "avg_processing_time_s": round(float(db_avg), 2) if db_avg else 0,
+            }
+        except Exception as e:
+            logger.warning(f"Failed to compute persistent metrics: {e}")
+
+    return summary

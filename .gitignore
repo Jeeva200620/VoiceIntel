@@ -43,3 +43,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.sublime-project
+
+# Local conversation exports
+antigravity_export/

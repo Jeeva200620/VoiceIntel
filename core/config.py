@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # === API Keys (loaded from .env) ===
     GROQ_API_KEY: str = ""
+    GEMINI_API_KEY: str = ""  # Optional free-tier fallback LLM provider
 
     # === Application ===
     API_TITLE: str = "VoiceIntel — Voice Intelligence System"
@@ -53,11 +54,17 @@ class Settings(BaseSettings):
     N8N_WEBHOOK_URL: str = ""  # n8n webhook URL for push notifications
     RESEND_API_KEY: str = ""  # Resend API key for email summary notifications
 
+    # === Privacy & Confidentiality ===
+    PRIVACY_REDACT_PII: bool = True
+    PRIVACY_EPHEMERAL_TRANSCRIPT: bool = False
+    CONFIDENTIAL_TERMS: str = ""  # Comma-separated confidential terms to mask
+
     # === Processing ===
     MAX_FILE_SIZE_MB: int = 200
     ALLOWED_EXTENSIONS: str = ".mp3,.wav,.m4a,.ogg,.flac,.webm,.mp4,.wma,.aac"
-    LLM_MODEL: str = "llama-3.3-70b-versatile"
-    LLM_MODEL_FAST: str = "llama-3.1-8b-instant"  # Faster model for classification
+    LLM_MODEL: str = "openai/gpt-oss-120b"
+    LLM_MODEL_FAST: str = "openai/gpt-oss-20b"  # Faster model for classification
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     STT_MODEL: str = "whisper-large-v3"
 
     # === Embeddings ===
@@ -101,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def max_file_size_bytes(self) -> int:
         return self.MAX_FILE_SIZE_MB * 1024 * 1024
+
+    @property
+    def confidential_terms_list(self) -> list:
+        return [t.strip() for t in self.CONFIDENTIAL_TERMS.split(",") if t.strip()]
 
     def validate_production_environment(self):
         """Validate security settings when running in production (DEBUG=False)."""

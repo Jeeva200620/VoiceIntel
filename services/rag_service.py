@@ -11,6 +11,10 @@ v3.0 Changes:
 import re
 import math
 from datetime import datetime, timezone
+from core.config import settings
+from core.logging_config import get_logger
+
+logger = get_logger("rag")
 # ─── ChromaDB Initialization (Lazy & Optional) ─────────────
 
 _chroma_client = None
@@ -86,8 +90,8 @@ def chunk_text(text: str, max_words: int = 150, overlap_words: int = 30) -> list
 
 # ─── Indexing ────────────────────────────────────────────────
 
-def index_transcript(job_id: str, transcript: str, domain: str = None):
-    """Index a transcript into ChromaDB for future RAG retrieval."""
+def index_transcript(job_id: str, transcript: str, domain: str = None, user_id: str = None):
+    """Index a transcript into ChromaDB for future RAG retrieval (tenant-scoped)."""
     collection = _get_collection()
     if not collection:
         return
@@ -106,16 +110,18 @@ def index_transcript(job_id: str, transcript: str, domain: str = None):
 
     ids = [f"{job_id}_{i}" for i in range(len(chunks))]
     now_iso = datetime.now(timezone.utc).isoformat()
-    metadatas = [
-        {
+    metadatas = []
+    for i, chunk in enumerate(chunks):
+        meta = {
             "job_id": job_id,
             "chunk_index": i,
             "domain": domain or "unknown",
             "indexed_at": now_iso,
             "word_count": len(chunk.split()),
         }
-        for i, chunk in enumerate(chunks)
-    ]
+        if user_id:
+            meta["user_id"] = user_id
+        metadatas.append(meta)
 
     collection.add(
         documents=chunks,
@@ -125,10 +131,26 @@ def index_transcript(job_id: str, transcript: str, domain: str = None):
     logger.info(f"Indexed {len(chunks)} chunks for job {job_id}")
 
 
+def delete_job_vectors(job_id: str):
+    """Delete all vector chunks belonging to a job (Right-to-Be-Forgotten)."""
+    collection = _get_collection()
+    if not collection:
+        return
+    try:
+        existing = collection.get(where={"job_id": job_id})
+        if existing and existing.get("ids"):
+            collection.delete(ids=existing["ids"])
+            logger.info(f"Deleted {len(existing['ids'])} vector chunks for job {job_id}")
+    except Exception as e:
+        logger.warning(f"Failed to delete vector chunks for job {job_id}: {e}")
+
+
 # ─── RAG Context Retrieval ───────────────────────────────────
 
-def query_context(transcript: str, n_results: int = 3) -> list:
-    """Query ChromaDB for relevant context from previous transcripts."""
+def query_context(transcript: str, n_results: int = 3, user_id: str = None) -> list:
+    """Query ChromaDB for relevant context from the same user's previous transcripts."""
+    if not user_id:
+        return []
     collection = _get_collection()
     if not collection:
         return []
@@ -138,7 +160,8 @@ def query_context(transcript: str, n_results: int = 3) -> list:
 
         results = collection.query(
             query_texts=[transcript],
-            n_results=min(n_results, collection.count())
+            n_results=min(n_results, collection.count()),
+            where={"user_id": user_id},
         )
         if results and results.get("documents") and results["documents"][0]:
             logger.info(f"Retrieved {len(results['documents'][0])} context chunks")
@@ -151,8 +174,8 @@ def query_context(transcript: str, n_results: int = 3) -> list:
 
 # ─── Semantic Meeting Search ─────────────────────────────────
 
-def search_meetings(query: str, n_results: int = 5, domain_filter: str = None) -> list:
-    """Search past meeting transcripts semantically."""
+def search_meetings(query: str, n_results: int = 5, domain_filter: str = None, user_id: str = None) -> list:
+    """Search past meeting transcripts semantically (tenant-scoped when user_id is provided)."""
     collection = _get_collection()
     if not collection:
         return []
@@ -167,8 +190,12 @@ def search_meetings(query: str, n_results: int = 5, domain_filter: str = None) -
             "include": ["documents", "metadatas", "distances"],
         }
 
-        # Optional domain filtering
-        if domain_filter:
+        # Tenant + optional domain filtering
+        if user_id and domain_filter:
+            query_kwargs["where"] = {"$and": [{"user_id": user_id}, {"domain": domain_filter}]}
+        elif user_id:
+            query_kwargs["where"] = {"user_id": user_id}
+        elif domain_filter:
             query_kwargs["where"] = {"domain": domain_filter}
 
         results = collection.query(**query_kwargs)

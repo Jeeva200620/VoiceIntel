@@ -79,18 +79,19 @@ def init_db():
 
 def get_db():
     """Dependency that provides a database session with robust fallback."""
+    db = None
     try:
         db = SessionLocal()
-        # Verify connection works
+        # Verify connection works before yielding
         db.execute(sqlalchemy_text("SELECT 1"))
-        yield db
     except Exception as e:
+        if db is not None:
+            db.close()
         logger.warning(f"Database session error ({e}). Switching session to SQLite fallback.")
         _switch_to_sqlite_fallback()
         db = SessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-    else:
+
+    try:
+        yield db
+    finally:
         db.close()
