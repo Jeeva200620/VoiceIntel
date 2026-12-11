@@ -122,6 +122,25 @@ def _call_gemini_fallback(system_prompt: str, user_prompt: str, json_mode: bool 
     before_sleep=before_sleep_log(logger, logging.WARNING),
     reraise=True,
 )
+def _extract_json_text(text: str) -> str:
+    """Extract clean JSON object text from a model response that may include markdown fences."""
+    if not text:
+        return "{}"
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end >= start:
+        return cleaned[start:end + 1]
+    return cleaned
+
+
 def _call_llm(
     system_prompt: str,
     user_prompt: str,
@@ -129,14 +148,14 @@ def _call_llm(
     model: str = None,
     max_tokens: int = 8000,
 ) -> str:
-    """Call Groq Cloud LLM with automatic model fallback on rate limit (429)."""
+    """Call Groq Cloud LLM with automatic JSON-mode retry and model fallback."""
     client = Groq(api_key=settings.GROQ_API_KEY)
     primary = model or settings.LLM_MODEL
     target_models = [primary] + [m for m in FALLBACK_MODELS if m != primary]
 
     last_error = None
     for m in target_models:
-        kwargs = {
+        base_kwargs = {
             "model": m,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -147,15 +166,29 @@ def _call_llm(
             "timeout": settings.LLM_TIMEOUT,
         }
 
+        kwargs = dict(base_kwargs)
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
 
         try:
             completion = client.chat.completions.create(**kwargs)
+            content = completion.choices[0].message.content or ""
             logger.info(f"LLM completed successfully using model '{m}'")
-            return completion.choices[0].message.content
+            return _extract_json_text(content) if json_mode else content
         except Exception as e:
             err_msg = str(e).lower()
+            if json_mode and ("json_validate_failed" in err_msg or "failed to validate json" in err_msg):
+                logger.warning(f"Groq json_object validation failed on '{m}'; retrying without response_format...")
+                try:
+                    completion = client.chat.completions.create(**base_kwargs)
+                    content = completion.choices[0].message.content or ""
+                    extracted = _extract_json_text(content)
+                    json.loads(extracted)
+                    logger.info(f"LLM completed without response_format using model '{m}'")
+                    return extracted
+                except Exception as retry_err:
+                    last_error = retry_err
+                    continue
             if (
                 "429" in err_msg
                 or "rate limit" in err_msg
