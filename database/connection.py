@@ -30,17 +30,27 @@ if db_url.startswith("sqlite") or "[YOUR-PASSWORD]" in db_url or "YOUR_PASSWORD_
     )
     logger.info("Database: SQLite (local development / safe fallback mode)")
 else:
-    # PostgreSQL mode — production
-    engine = create_engine(
-        db_url,
-        pool_size=10,               # Base pool connections
-        max_overflow=20,             # Extra connections under load
-        pool_pre_ping=True,          # Auto-reconnect stale connections
-        pool_recycle=300,            # Recycle connections every 5 min
-        pool_timeout=30,             # Wait max 30s for a connection
-        echo=settings.DEBUG,
-    )
-    logger.info("Database: PostgreSQL (production mode)")
+    # PostgreSQL mode — production (fall back to SQLite if driver/URL fails at import)
+    try:
+        engine = create_engine(
+            db_url,
+            pool_size=10,               # Base pool connections
+            max_overflow=20,             # Extra connections under load
+            pool_pre_ping=True,          # Auto-reconnect stale connections
+            pool_recycle=300,            # Recycle connections every 5 min
+            pool_timeout=30,             # Wait max 30s for a connection
+            echo=settings.DEBUG,
+        )
+        logger.info("Database: PostgreSQL (production mode)")
+    except Exception as e:
+        logger.warning(f"PostgreSQL engine init failed ({e}). Falling back to SQLite.")
+        db_url = settings.DATABASE_URL_SQLITE
+        os.makedirs(os.path.dirname(db_url.replace("sqlite:///", "")) or ".", exist_ok=True)
+        engine = create_engine(
+            db_url,
+            connect_args={"check_same_thread": False},
+            echo=settings.DEBUG,
+        )
 
 # Session factory
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

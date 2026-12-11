@@ -16,7 +16,8 @@ groq                 # Groq API client (Whisper STT + LLaMA LLM)
 
 # --- Database ---
 sqlalchemy           # ORM for persistent job storage
-psycopg2-binary      # PostgreSQL driver
+psycopg2-binary      # PostgreSQL driver (psycopg2)
+psycopg[binary]      # PostgreSQL driver (psycopg3)
 alembic              # Database migration tool
 
 # --- Cache & Task Queue ---
