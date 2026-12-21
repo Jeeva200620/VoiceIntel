@@ -18,9 +18,9 @@
 
 ## 📌 Overview
 
-**VoiceIntel** is a high-performance, asynchronous AI Voice Intelligence platform. It transcribes audio using Groq Cloud **Whisper Large v3**, extracts structured insights (action items, sentiment, decisions, key discussion points) via **Llama 3.3 70B**, performs historical context retrieval using **RAG Vector Search**, generates 1-click **Google Calendar** reminder events, and dispatches formatted HTML **Email Summaries**.
+**VoiceIntel** is a high-performance, asynchronous AI Voice Intelligence platform. It transcribes audio using Groq Cloud **Whisper Large v3**, redacts sensitive PII/secrets (`core/privacy.py`), extracts structured insights (executive summary, action items, key points, deadlines) via **Groq LLM (`openai/gpt-oss-120b`)**, performs tenant-isolated historical context retrieval using **ChromaDB** (auto-hydrated from **Supabase PostgreSQL**), generates 1-click **Google Calendar** reminder events, and dispatches formatted HTML **Email Summaries**.
 
-Designed for zero-lag background processing with **100% FREE cloud hosting** ($0/month operating cost).
+Designed for zero-lag background processing with **100% FREE cloud hosting** (\$0/month operating cost).
 
 ---
 
@@ -29,38 +29,38 @@ Designed for zero-lag background processing with **100% FREE cloud hosting** ($0
 ```mermaid
 flowchart TD
     subgraph Client ["Client Layer"]
-        UI["Web Dashboard (Vercel) / Telegram Bot"]
+        UI["Web Dashboard (Vercel)"]
     end
 
-    subgraph API ["API & Queue Layer"]
-        FastAPI["FastAPI Web Server"]
-        Redis["Upstash Redis Queue & SSE Stream"]
+    subgraph API ["API & Security Layer"]
+        FastAPI["FastAPI + JWT Auth + slowapi Rate Limiter"]
+        BgTasks["FastAPI BackgroundTasks + SSE Stream"]
     end
 
-    subgraph Workers ["Async Worker Layer"]
+    subgraph Workers ["Async Pipeline"]
         STT["Whisper Large v3 (Groq Cloud STT)"]
-        LLM["Llama 3.3 70B Multi-Stage Pipeline"]
-        RAG["Vector RAG Memory (ChromaDB / Embeddings)"]
+        Privacy["PII & Secret Redaction (Zero Audio Retention)"]
+        LLM["Groq LLM (openai/gpt-oss-120b)"]
+        RAG["ChromaDB Vector RAG (per-user isolation)"]
         TTS["gTTS Audio Briefing Generator"]
     end
 
-    subgraph Integrations ["Integrations & Storage"]
-        DB[(Supabase PostgreSQL)]
-        Storage[(Cloudflare R2 Storage)]
+    subgraph Data ["Free-Tier Data & Integrations"]
+        DB[(Supabase PostgreSQL + RLS)]
+        Redis[(Upstash Redis Cache & Rate Limits)]
         Email["Resend Email Summaries"]
         Calendar["Google Calendar Event Links"]
     end
 
     UI -->|REST / SSE| FastAPI
-    FastAPI -->|Enqueue Jobs| Redis
-    Redis -->|Process Jobs| STT
-    STT --> RAG
-    RAG --> LLM
+    FastAPI --> BgTasks
+    FastAPI --> Redis
+    BgTasks --> STT --> Privacy --> RAG --> LLM
     LLM --> TTS
     LLM --> Email
     LLM --> Calendar
+    RAG <--> DB
     Workers --> DB
-    Workers --> Storage
 ```
 
 ---
@@ -69,14 +69,14 @@ flowchart TD
 
 - **⚡ Lightning-Fast STT**: Powered by Groq Cloud Whisper Large v3 with automatic rate-limit backoff.
 - **🎙️ Automatic Audio Chunking**: Split & process large audio files (up to 200MB) via FFmpeg.
-- **🧠 3-Stage LLM Extraction**: Domain classification → Deep structured extraction → Self-validation pass.
-- **🔍 Historical RAG Search**: Vector search across past transcripts using `sentence-transformers` embeddings (`all-MiniLM-L6-v2`).
+- **🧠 3-Stage LLM Extraction**: Domain classification (`openai/gpt-oss-20b`) → Deep structured extraction (`openai/gpt-oss-120b`) → Self-validation pass.
+- **🔍 Tenant-Isolated ChromaDB RAG**: Vector search across each user's past transcripts using ChromaDB's lightweight ONNX embeddings, auto-hydrated from PostgreSQL on restart.
+- **🛡️ Privacy & Zero Audio Retention**: Uploaded audio is deleted immediately after transcription; emails, phones, SSNs, cards, and API keys are masked before LLM/RAG calls.
 - **📅 Google Calendar Integration**: Auto-generates 1-click Google Calendar reminder event URLs for extracted tasks.
 - **✉️ Automated Email Notifications**: Dispatches responsive HTML summary emails via **Resend API**.
-- **🔊 Audio Executive Briefings**: Generates downloadable MP3 audio summaries for listening on the go.
-- **📡 Real-Time SSE Progress Bar**: Step-by-step progress tracking streamed directly to the browser.
-- **🗄️ PostgreSQL & Alembic Versioning**: Dual PostgreSQL & SQLite support with Alembic database schema migrations.
-- **🔒 JWT Authentication**: Secure bcrypt password hashing and token-based API authentication.
+- **🔊 Audio Executive Briefings**: Generates downloadable MP3 audio summaries (`us`, `uk`, `au`) fetched with JWT auth.
+- **📡 Real-Time SSE Progress & Redis Caching**: Live progress tracking, `slowapi` rate limiting, and 24h LLM caching backed by Upstash Redis (with in-memory fallback).
+- **🔒 JWT Auth & Supabase RLS**: `bcrypt` password hashing, strict `user_id` ownership checks, Right-to-Be-Forgotten (`DELETE /jobs/{id}`, `DELETE /auth/me`), and Supabase Row Level Security.
 
 ---
 
@@ -136,7 +136,12 @@ python -m pytest -v
 
 Output:
 ```text
-======================= 8 passed in 46.35s =======================
+======================= 15 passed in 18.17s =======================
+```
+
+To verify a live deployment (health, auth, tenant isolation, and rate limiting):
+```bash
+python scripts/evaluate_live.py --url https://voiceintel-n6x6.onrender.com
 ```
 
 ---
@@ -148,10 +153,10 @@ Deploy VoiceIntel to live production **completely FREE ($0/month)**:
 | Component | Platform | Free Tier | Setup Guide |
 | :--- | :--- | :--- | :--- |
 | **Frontend** | **Vercel** | Unlimited Bandwidth | Connect GitHub repo & deploy `templates/` / client |
-| **Backend API** | **Render.com** / **Koyeb** | Continuous Python Host | Set Start Command: `uvicorn app:app --port $PORT` |
-| **Database** | **Supabase** / **Neon** | 500MB DB + pgvector | Set `DATABASE_URL=postgresql://...` |
-| **Queue & SSE** | **Upstash Redis** | 10,000 req/day free | Set `REDIS_URL=rediss://...` |
-| **Storage** | **Cloudflare R2** | 10GB Free Storage | Set `STORAGE_BACKEND=r2` |
+| **Backend API** | **Render.com** | Free Web Service (Python 3.11.11) | Set Start Command: `uvicorn app:app --host 0.0.0.0 --port $PORT` |
+| **Database** | **Supabase** | 500MB PostgreSQL + RLS | Set `DATABASE_URL=postgresql://...` |
+| **Vector DB** | **ChromaDB** | Embedded ONNX + Postgres Auto-Hydration | Persists across restarts via Supabase |
+| **Cache & Rate Limits** | **Upstash Redis** | Free Serverless Redis | Set `REDIS_URL=rediss://...` |
 | **Emails** | **Resend** | 3,000 emails/month | Set `RESEND_API_KEY=re_...` |
 
 ---
@@ -172,24 +177,26 @@ Deploy VoiceIntel to live production **completely FREE ($0/month)**:
 ## 📂 Directory Map
 
 ```
-├── app.py                  # FastAPI application entry point & routes mounting
-├── core/                   # Security, auth, config & queue dispatching
+├── app.py                  # FastAPI application entry point & middleware
+├── core/                   # Security, auth, privacy, rate limiting & config
 │   ├── auth.py             # JWT token handling & bcrypt password hashing
 │   ├── config.py           # Pydantic settings & environment validation
-│   └── queue.py            # Async background task queue manager
+│   ├── privacy.py          # Pre-LLM & pre-RAG PII/secret redaction
+│   └── rate_limiter.py     # Proxy-aware slowapi rate limiter (Redis/memory)
 ├── api/                    # REST routes, auth routes, webhooks & SSE streams
 ├── services/               # Core intelligence services
 │   ├── stt_service.py      # Groq Whisper API transcription & audio chunking
-│   ├── llm_service.py      # Llama 3.3 70B structured extraction pipeline
-│   ├── rag_service.py      # Vector DB embeddings & RAG context retrieval
+│   ├── llm_service.py      # Groq LLM structured extraction + Redis cache
+│   ├── rag_service.py      # ChromaDB vector DB & PostgreSQL auto-hydration
 │   ├── tts_service.py      # Executive audio briefing generator
 │   ├── email_service.py    # Resend HTML email summary dispatch
 │   └── calendar_service.py # Google Calendar event creation service
+├── workers/                # Background audio processing pipeline
 ├── database/               # PostgreSQL connection pool & SQLAlchemy CRUD
 ├── models/                 # Pydantic request/response schemas & DB models
-├── alembic/                # Database schema version control migrations
-├── tests/                  # Pytest automated test suite (100% Passing)
-├── templates/              # Jinja2 web dashboard templates
+├── scripts/                # Live deployment evaluation (evaluate_live.py)
+├── tests/                  # Pytest automated test suite (15/15 passing)
+├── templates/              # Web dashboard templates (index, account, login, settings)
 └── static/                 # CSS & JavaScript static assets
 ```
 
