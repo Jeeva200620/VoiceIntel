@@ -96,11 +96,11 @@ def test_voice_path_traversal_blocked():
     client.delete("/auth/me", headers=headers)
 
 
-def test_self_upgrade_disabled_without_api_key():
+def test_upgrade_endpoint_removed():
     _, token = _register_and_token("upg", "10.0.0.104")
     headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "10.0.0.104"}
     r = client.post("/auth/upgrade", headers=headers)
-    assert r.status_code == 403
+    assert r.status_code == 404
     client.delete("/auth/me", headers=headers)
 
 

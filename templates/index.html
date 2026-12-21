@@ -364,21 +364,6 @@
 
     <!-- Footer -->
     <div class="mt-auto space-y-3 border-t border-outline-variant/25 pt-4">
-        <!-- Quota Widget -->
-        <div class="px-4 py-3 rounded-2xl bg-orange-50/60 border border-orange-100/30 space-y-2">
-            <div class="flex justify-between items-center text-xs">
-                <span class="text-stone-500 font-bold">Quota Usage</span>
-                <span id="sidebarQuotaText" class="font-black text-amber-900">0 / 5</span>
-            </div>
-            <div class="h-1.5 w-full bg-stone-200 rounded-full overflow-hidden">
-                <div id="sidebarQuotaBar" class="h-full bg-gradient-to-r from-primary to-primary-fixed-dim w-[0%] transition-all duration-500"></div>
-            </div>
-            <div class="flex justify-between items-center">
-                <span id="sidebarPlanTier" class="text-[10px] uppercase tracking-wider font-extrabold text-stone-400">Free Tier</span>
-                <button id="sidebarUpgradeBtn" onclick="upgradeToEnterprise()" class="text-[10px] font-black text-primary hover:underline hidden">Upgrade</button>
-            </div>
-        </div>
-
         <button onclick="document.getElementById('fileInput').click()"
             class="w-full bg-gradient-to-r from-primary to-primary-fixed-dim text-on-primary rounded-xl py-3 font-bold shadow-lg shadow-primary/15 hover:brightness-105 active:scale-95 transition-all text-sm">
             + New Transcription

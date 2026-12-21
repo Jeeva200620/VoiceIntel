@@ -154,18 +154,10 @@ async def upload_audio(
     job_id = str(uuid.uuid4())
     user_id = current_user["sub"]
 
-    # Check quota limit
+    # Track transcription count (no artificial quota block for student/demo use)
     from models.user import UserRecord
     user = db.query(UserRecord).filter(UserRecord.user_id == user_id).first()
     if user:
-        if user.transcriptions_used >= user.transcriptions_limit:
-            return JSONResponse(
-                status_code=403,
-                content={
-                    "success": False,
-                    "error": f"Quota limit reached. You have used {user.transcriptions_used}/{user.transcriptions_limit} transcriptions."
-                }
-            )
         user.transcriptions_used += 1
         db.commit()
 

@@ -148,34 +148,6 @@ async def get_profile(
     return {"success": True, "data": user.to_response_dict()}
 
 
-# ─── Upgrade User to Enterprise ──────────────────────────────
-
-@auth_router.post("/upgrade")
-async def upgrade_user(
-    current_user: dict = Depends(require_auth),
-    _api_key: Optional[str] = Depends(verify_api_key),
-    db: Session = Depends(get_db),
-):
-    """Upgrade user tier to Enterprise (requires admin X-API-Key)."""
-    if not settings.API_KEY:
-        raise HTTPException(
-            status_code=403,
-            detail="Self-service Enterprise upgrade is disabled. Contact administrator.",
-        )
-    user = db.query(UserRecord).filter(UserRecord.user_id == current_user["sub"]).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    user.tier = "Enterprise"
-    user.transcriptions_limit = 9999
-    db.commit()
-    db.refresh(user)
-
-    logger.info(f"User upgraded to Enterprise: {user.username}")
-
-    return {"success": True, "data": user.to_response_dict()}
-
-
 @auth_router.delete("/me")
 async def delete_account(
     current_user: dict = Depends(require_auth),
