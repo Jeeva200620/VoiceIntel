@@ -28,16 +28,8 @@ class Settings(BaseSettings):
     USE_SQLITE: bool = False  # Set True to use SQLite instead of PostgreSQL
 
 
-    # === Redis / Task Queue ===
+    # === Redis / Cache & Rate Limiting ===
     REDIS_URL: str = "redis://localhost:6379/0"
-
-    # === Cloud Object Storage (S3 / Cloudflare R2 / Supabase Storage) ===
-    STORAGE_BACKEND: str = "local"  # "local", "s3", "r2"
-    S3_BUCKET_NAME: str = ""
-    S3_ENDPOINT_URL: str = ""
-    S3_ACCESS_KEY: str = ""
-    S3_SECRET_KEY: str = ""
-    S3_REGION_NAME: str = "auto"
 
     # === Security & CORS ===
     API_KEY: str = ""  # Optional API key for endpoint protection
@@ -49,8 +41,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRY_HOURS: int = 24
 
-    # === Telegram / n8n / Email Integration ===
-    TELEGRAM_BOT_TOKEN: str = ""  # Telegram bot token from @BotFather
+    # === n8n / Email Integration ===
     N8N_WEBHOOK_URL: str = ""  # n8n webhook URL for push notifications
     RESEND_API_KEY: str = ""  # Resend API key for email summary notifications
 
@@ -83,6 +74,7 @@ class Settings(BaseSettings):
         env_file = ".env"
         env_file_encoding = "utf-8"
         case_sensitive = False
+        extra = "ignore"
 
     @property
     def active_database_url(self) -> str:

@@ -26,19 +26,33 @@ from models.schemas import StructuredOutput
 logger = get_logger("llm")
 
 
-# ─── In-Memory Cache ────────
+# ─── Analysis Cache (Redis + In-Memory Fallback) ─────────────
 
 _analysis_cache = {}
 CACHE_TTL = 86400  # 24 hours
 
 
+def _get_cache_redis():
+    """Return a connected Redis client if REDIS_URL is available, else None."""
+    from services.progress_service import _get_redis_client
+    return _get_redis_client()
+
+
 def _get_cached_analysis(transcript_hash: str) -> dict | None:
-    """Check memory cache for a previously analyzed transcript."""
+    """Check Redis (if connected) then memory cache for a previously analyzed transcript."""
+    r = _get_cache_redis()
+    if r:
+        try:
+            raw = r.get(f"voiceintel:llm:{transcript_hash}")
+            if raw:
+                return json.loads(raw)
+        except Exception as e:
+            logger.warning(f"Redis cache get failed ({e}), checking memory cache.")
     return _analysis_cache.get(transcript_hash)
 
 
 def _set_cached_analysis(transcript_hash: str, result: dict):
-    """Store analysis result in memory cache."""
+    """Store analysis result in Redis (24h TTL) and memory cache."""
     serializable = dict(result)
     if "structured_data" in serializable:
         sd = serializable["structured_data"]
@@ -46,9 +60,16 @@ def _set_cached_analysis(transcript_hash: str, result: dict):
             serializable["structured_data"] = sd.model_dump()
         elif hasattr(sd, "dict"):
             serializable["structured_data"] = sd.dict()
-            
-    # Deep copy to prevent mutations from affecting cache
-    _analysis_cache[transcript_hash] = json.loads(json.dumps(serializable, default=str))
+
+    payload_json = json.dumps(serializable, default=str)
+    _analysis_cache[transcript_hash] = json.loads(payload_json)
+
+    r = _get_cache_redis()
+    if r:
+        try:
+            r.setex(f"voiceintel:llm:{transcript_hash}", CACHE_TTL, payload_json)
+        except Exception as e:
+            logger.warning(f"Redis cache set failed ({e}).")
 
 
 def _hash_transcript(transcript: str) -> str:

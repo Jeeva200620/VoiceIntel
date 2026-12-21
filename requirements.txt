@@ -14,11 +14,11 @@ pydantic-settings    # Environment variable loading from .env
 # --- AI / ML & Cloud APIs ---
 groq                 # Groq API client (Whisper STT + LLaMA LLM)
 
-# --- Database ---
+# --- Database & Vector Store ---
 sqlalchemy           # ORM for persistent job storage
 psycopg2-binary      # PostgreSQL driver (psycopg2)
 psycopg[binary]      # PostgreSQL driver (psycopg3)
-alembic              # Database migration tool
+chromadb             # Vector database for semantic search & RAG
 
 # --- Cache & Task Queue ---
 redis                # Redis client for caching, progress, rate limiting
@@ -39,6 +39,3 @@ aiofiles             # Async file I/O
 sse-starlette        # Server-Sent Events for progressive output
 httpx                # Async HTTP client
 requests             # HTTP client for webhooks
-
-# --- Telegram Bot ---
-python-telegram-bot[job-queue]  # Telegram bot framework

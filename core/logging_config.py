@@ -94,7 +94,6 @@ def setup_logging(debug: bool = False):
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("chromadb").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("celery").setLevel(logging.INFO)
 
     return root_logger
 

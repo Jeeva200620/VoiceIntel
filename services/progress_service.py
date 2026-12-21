@@ -21,11 +21,19 @@ def _get_redis_client():
         return None
     try:
         import redis
-        client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=2)
         client.ping()
         return client
     except Exception:
         return None
+
+
+def check_redis_health() -> dict:
+    """Report Redis status for the /health endpoint."""
+    r = _get_redis_client()
+    if r:
+        return {"status": "healthy", "backend": "redis"}
+    return {"status": "healthy", "backend": "in-memory-fallback"}
 
 
 def update_progress(job_id: str, phase: str, pct: int, **kwargs):

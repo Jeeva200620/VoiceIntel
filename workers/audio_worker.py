@@ -88,7 +88,7 @@ def process_audio_pipeline(job_id: str, file_path: str):
         trace_logger.info("Phase 2: Retrieving contextual data...")
 
         try:
-            context = query_context(llm_transcript, user_id=job_user_id)
+            context = query_context(llm_transcript, user_id=job_user_id, db=db)
         except Exception as e:
             trace_logger.warning(f"RAG context retrieval failed (non-fatal): {e}")
             context = []  # RAG failure is non-fatal — continue with empty context

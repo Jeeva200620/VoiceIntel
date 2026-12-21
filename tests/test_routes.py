@@ -15,6 +15,8 @@ def test_health_check_endpoint():
     assert data["success"] is True
     assert data["data"]["status"] == "healthy"
     assert "version" in data["data"]
+    assert "vector_db" in data["data"]
+    assert "cache" in data["data"]
 
 
 def test_home_page_endpoint():
