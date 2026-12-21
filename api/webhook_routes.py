@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from core.logging_config import get_logger
 from core.rate_limiter import limiter
-from core.security import verify_api_key
+from core.auth import verify_api_key
 from database.connection import get_db
 from database import crud
 from services.rag_service import search_meetings

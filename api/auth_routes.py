@@ -18,13 +18,13 @@ from models.database import JobRecord
 from models.user import UserRecord
 from core.config import settings
 from core.rate_limiter import limiter
-from core.security import verify_api_key
 from core.auth import (
     hash_password,
     verify_password,
     create_access_token,
     require_auth,
     get_current_user,
+    verify_api_key,
 )
 from core.logging_config import get_logger
 

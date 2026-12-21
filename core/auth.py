@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, APIKeyHeader
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -105,6 +105,20 @@ async def get_current_user(
     return verify_token(credentials.credentials)
 
 
+# API Key header scheme (for admin/webhook endpoints)
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+async def verify_api_key(api_key: str = Depends(api_key_header)):
+    """Verify API key if one is configured; open mode when API_KEY is empty."""
+    if not settings.API_KEY:
+        return None
+    if not api_key or api_key != settings.API_KEY:
+        logger.warning("Unauthorized API request attempted.")
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    return api_key
+
+
 async def require_auth(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> dict:
@@ -119,3 +133,17 @@ async def require_auth(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return verify_token(credentials.credentials)
+
+
+# API Key header scheme (for admin/webhook endpoints)
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+async def verify_api_key(api_key: str = Depends(api_key_header)):
+    """Verify API key if one is configured; open mode when API_KEY is empty."""
+    if not settings.API_KEY:
+        return None
+    if not api_key or api_key != settings.API_KEY:
+        logger.warning("Unauthorized API request attempted.")
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    return api_key

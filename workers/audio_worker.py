@@ -171,18 +171,12 @@ def process_audio_pipeline(job_id: str, file_path: str):
         except Exception as e:
             trace_logger.warning(f"TTS pre-generation failed (non-fatal): {e}")
 
-        # === PHASE 6: Calendar & Email Summary Integration ===
+        # === PHASE 6: Email Summary Notification ===
         try:
-            from services.calendar_service import schedule_action_item_events
             from services.email_service import send_summary_email
 
             sd = analysis_result["structured_data"]
             sd_dict = sd.model_dump() if hasattr(sd, "model_dump") else (sd.dict() if hasattr(sd, "dict") else sd)
-            action_items = sd_dict.get("action_items", [])
-
-            # Generate Google Calendar links for action items
-            events = schedule_action_item_events(job_id, action_items)
-            trace_logger.info(f"Generated {len(events)} calendar reminder links.")
 
             # Send Email Notification to registered user email
             job_record = crud.get_job(db, job_id)
