@@ -205,7 +205,7 @@
                 <span class="material-symbols-outlined text-primary">psychology</span> How does VoiceIntel transcribe & analyze meetings?
             </h3>
             <p class="text-xs text-stone-600 leading-relaxed pl-8">
-                VoiceIntel uses Groq Cloud Whisper Large v3 for ultra-fast speech recognition. Transcripts are chunked and passed to Llama 3.3 70B for structured extraction (action items, key discussion points, sentiment, and decision logs).
+                VoiceIntel uses Groq Cloud Whisper Large v3 for ultra-fast speech recognition. Transcripts are redacted for PII and passed to Groq LLM (openai/gpt-oss-120b) for structured extraction (action items, key discussion points, deadlines, and decisions).
             </p>
         </div>
 
@@ -215,7 +215,7 @@
                 <span class="material-symbols-outlined text-primary">calendar_month</span> How do Google Calendar reminders work?
             </h3>
             <p class="text-xs text-stone-600 leading-relaxed pl-8">
-                When Llama 3.3 extracts an action item with a date or time reference (e.g., "Schedule follow-up call tomorrow at 3pm"), VoiceIntel automatically constructs a 1-click Google Calendar reminder event link.
+                When VoiceIntel extracts an action item (e.g., "Schedule follow-up call tomorrow at 3pm"), it automatically constructs a 1-click Google Calendar reminder event link right next to the task.
             </p>
         </div>
 
