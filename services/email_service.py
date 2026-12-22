@@ -37,9 +37,18 @@ def send_summary_email(
 
     # Extract structured fields
     key_points = structured_data.get("key_points", [])
-    action_items = structured_data.get("action_items", [])
+    raw_actions = structured_data.get("action_items", [])
     sentiment = structured_data.get("sentiment", "Neutral")
-    summary = structured_data.get("summary", "Audio analysis completed.")
+    summary = structured_data.get("executive_summary") or structured_data.get("summary") or "Audio analysis completed."
+
+    formatted_actions = []
+    for item in raw_actions:
+        if isinstance(item, dict):
+            task = item.get("task") or item.get("title") or str(item)
+            assignee = item.get("assignee")
+            formatted_actions.append(f"{task} (Assigned to: {assignee})" if assignee else task)
+        else:
+            formatted_actions.append(str(item))
 
     # Build HTML Content
     html_content = f"""
@@ -82,7 +91,7 @@ def send_summary_email(
             <div class="section">
                 <div class="section-title">Action Items</div>
                 <ul>
-                    {"".join(f"<li><strong>Action:</strong> {item}</li>" for item in action_items) if action_items else "<li>No action items extracted.</li>"}
+                    {"".join(f"<li><strong>Action:</strong> {item}</li>" for item in formatted_actions) if formatted_actions else "<li>No action items extracted.</li>"}
                 </ul>
             </div>
 

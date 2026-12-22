@@ -32,7 +32,7 @@ from database import crud
 from services.llm_service import analyze_transcript, check_llm_health
 from services.rag_service import index_transcript, query_context, search_meetings, delete_job_vectors, check_vector_db_health
 from services.tts_service import generate_summary_audio, get_voice_models
-from services.progress_service import get_progress, check_redis_health
+from services.progress_service import get_progress
 from services.metrics_service import get_metrics_summary
 
 logger = get_logger("api")
@@ -90,18 +90,10 @@ async def health_check(db: Session = Depends(get_db)):
     """Health check endpoint with LLM and database status."""
     llm_health = check_llm_health()
 
-    # Check database status
+    # Check database status (local SQLite)
     db_status = "healthy"
-    db_type = "sqlite" if settings.USE_SQLITE else "postgresql"
-    fallback_active = False
-
     try:
         db.execute(text("SELECT 1"))
-        # Check if the connection has fallen back to sqlite
-        from database.connection import engine
-        if engine.url.drivername == "sqlite" and not settings.USE_SQLITE:
-            db_type = "sqlite"
-            fallback_active = True
     except Exception as e:
         db_status = "unhealthy"
         logger.error(f"Database health check query failed: {e}")
@@ -118,11 +110,10 @@ async def health_check(db: Session = Depends(get_db)):
             "llm": llm_health,
             "database": {
                 "status": db_status,
-                "type": db_type,
-                "fallback_active": fallback_active,
+                "type": "sqlite",
             },
             "vector_db": check_vector_db_health(),
-            "cache": check_redis_health(),
+            "cache": {"status": "healthy", "backend": "in-memory"},
             "task_queue": "background_tasks",
         }
     }
@@ -418,7 +409,7 @@ async def search_meetings_endpoint(
         )
 
     user_id = current_user["sub"]
-    results = search_meetings(q, n_results=n, user_id=user_id, db=db)
+    results = search_meetings(q, n_results=n, user_id=user_id)
     filtered_results = []
 
     # Cross-reference with database to enforce ownership

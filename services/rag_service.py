@@ -156,43 +156,12 @@ def check_vector_db_health() -> dict:
         return {"status": f"error: {e}", "backend": "chromadb"}
 
 
-def ensure_user_hydrated(db, user_id: str):
-    """Re-index a user's completed transcripts from PostgreSQL if ChromaDB is empty after restart."""
-    if db is None or not user_id:
-        return
-    collection = _get_collection()
-    if not collection:
-        return
-    try:
-        existing = collection.get(where={"user_id": user_id}, limit=1)
-        if existing and existing.get("ids"):
-            return
-        from models.database import JobRecord
-        jobs = (
-            db.query(JobRecord)
-            .filter(
-                JobRecord.user_id == user_id,
-                JobRecord.status == "completed",
-                JobRecord.transcript.isnot(None),
-            )
-            .all()
-        )
-        for job in jobs:
-            index_transcript(job.job_id, job.transcript, domain=job.domain, user_id=user_id)
-        if jobs:
-            logger.info(f"Hydrated {len(jobs)} meeting(s) into ChromaDB for user {user_id}")
-    except Exception as e:
-        logger.warning(f"ChromaDB hydration failed (non-fatal): {e}")
-
-
 # ─── RAG Context Retrieval ───────────────────────────────────
 
-def query_context(transcript: str, n_results: int = 3, user_id: str = None, db=None) -> list:
-    """Query ChromaDB for relevant context from the same user's previous transcripts."""
+def query_context(transcript: str, n_results: int = 3, user_id: str = None) -> list:
+    """Query local ChromaDB for relevant context from the same user's previous transcripts."""
     if not user_id:
         return []
-    if db is not None:
-        ensure_user_hydrated(db, user_id)
     collection = _get_collection()
     if not collection:
         return []
@@ -216,10 +185,8 @@ def query_context(transcript: str, n_results: int = 3, user_id: str = None, db=N
 
 # ─── Semantic Meeting Search ─────────────────────────────────
 
-def search_meetings(query: str, n_results: int = 5, domain_filter: str = None, user_id: str = None, db=None) -> list:
+def search_meetings(query: str, n_results: int = 5, domain_filter: str = None, user_id: str = None) -> list:
     """Search past meeting transcripts semantically (tenant-scoped when user_id is provided)."""
-    if db is not None and user_id:
-        ensure_user_hydrated(db, user_id)
     collection = _get_collection()
     if not collection:
         return []

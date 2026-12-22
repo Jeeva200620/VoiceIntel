@@ -15,13 +15,8 @@ pydantic-settings    # Environment variable loading from .env
 groq                 # Groq API client (Whisper STT + LLaMA LLM)
 
 # --- Database & Vector Store ---
-sqlalchemy           # ORM for persistent job storage
-psycopg2-binary      # PostgreSQL driver (psycopg2)
-psycopg[binary]      # PostgreSQL driver (psycopg3)
-chromadb             # Vector database for semantic search & RAG
-
-# --- Cache & Task Queue ---
-redis                # Redis client for caching, progress, rate limiting
+sqlalchemy           # ORM for persistent local SQLite storage
+chromadb             # Local vector database for semantic search & RAG
 
 # --- Fault Tolerance & Security ---
 tenacity             # Retry logic with exponential backoff

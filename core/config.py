@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # === API Keys (loaded from .env) ===
     GROQ_API_KEY: str = ""
-    GEMINI_API_KEY: str = ""  # Optional free-tier fallback LLM provider
+    RESEND_API_KEY: str = ""  # Optional Resend API key for email summaries
 
     # === Application ===
     API_TITLE: str = "VoiceIntel — Voice Intelligence System"
@@ -21,15 +21,9 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./uploads"
     LOG_FILE: str = "./data/voiceintel.log"
 
-    # === Database (PostgreSQL) ===
-    DATABASE_URL: str = "postgresql://voiceintel:voiceintel@localhost:5432/voiceintel"
-    # Fallback for local development without PostgreSQL
+    # === Database (Local SQLite) ===
     DATABASE_URL_SQLITE: str = "sqlite:///./data/voiceintel.db"
-    USE_SQLITE: bool = False  # Set True to use SQLite instead of PostgreSQL
-
-
-    # === Redis / Cache & Rate Limiting ===
-    REDIS_URL: str = "redis://localhost:6379/0"
+    USE_SQLITE: bool = True
 
     # === Security & CORS ===
     API_KEY: str = ""  # Optional API key for endpoint protection
@@ -41,10 +35,6 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRY_HOURS: int = 24
 
-    # === n8n / Email Integration ===
-    N8N_WEBHOOK_URL: str = ""  # n8n webhook URL for push notifications
-    RESEND_API_KEY: str = ""  # Resend API key for email summary notifications
-
     # === Privacy & Confidentiality ===
     PRIVACY_REDACT_PII: bool = True
     PRIVACY_EPHEMERAL_TRANSCRIPT: bool = False
@@ -55,7 +45,6 @@ class Settings(BaseSettings):
     ALLOWED_EXTENSIONS: str = ".mp3,.wav,.m4a,.ogg,.flac,.webm,.mp4,.wma,.aac"
     LLM_MODEL: str = "openai/gpt-oss-120b"
     LLM_MODEL_FAST: str = "openai/gpt-oss-20b"  # Faster model for classification
-    GEMINI_MODEL: str = "gemini-2.5-flash"
     STT_MODEL: str = "whisper-large-v3"
 
     # === Embeddings ===
@@ -78,14 +67,8 @@ class Settings(BaseSettings):
 
     @property
     def active_database_url(self) -> str:
-        """Return the appropriate database URL based on configuration."""
-        if self.USE_SQLITE:
-            return self.DATABASE_URL_SQLITE
-        # Automatically fix postgres:// scheme if provided by Supabase / Heroku to postgresql://
-        url = self.DATABASE_URL
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql://", 1)
-        return url
+        """Return the local SQLite database URL."""
+        return self.DATABASE_URL_SQLITE
 
     @property
     def allowed_extensions_set(self) -> set:

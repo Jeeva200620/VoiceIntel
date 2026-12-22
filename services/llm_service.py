@@ -26,33 +26,19 @@ from models.schemas import StructuredOutput
 logger = get_logger("llm")
 
 
-# ─── Analysis Cache (Redis + In-Memory Fallback) ─────────────
+# ─── In-Memory Analysis Cache ────────────────────────────────
 
 _analysis_cache = {}
 CACHE_TTL = 86400  # 24 hours
 
 
-def _get_cache_redis():
-    """Return a connected Redis client if REDIS_URL is available, else None."""
-    from services.progress_service import _get_redis_client
-    return _get_redis_client()
-
-
 def _get_cached_analysis(transcript_hash: str) -> dict | None:
-    """Check Redis (if connected) then memory cache for a previously analyzed transcript."""
-    r = _get_cache_redis()
-    if r:
-        try:
-            raw = r.get(f"voiceintel:llm:{transcript_hash}")
-            if raw:
-                return json.loads(raw)
-        except Exception as e:
-            logger.warning(f"Redis cache get failed ({e}), checking memory cache.")
+    """Check in-memory cache for a previously analyzed transcript."""
     return _analysis_cache.get(transcript_hash)
 
 
 def _set_cached_analysis(transcript_hash: str, result: dict):
-    """Store analysis result in Redis (24h TTL) and memory cache."""
+    """Store analysis result in in-memory cache."""
     serializable = dict(result)
     if "structured_data" in serializable:
         sd = serializable["structured_data"]
@@ -61,15 +47,7 @@ def _set_cached_analysis(transcript_hash: str, result: dict):
         elif hasattr(sd, "dict"):
             serializable["structured_data"] = sd.dict()
 
-    payload_json = json.dumps(serializable, default=str)
-    _analysis_cache[transcript_hash] = json.loads(payload_json)
-
-    r = _get_cache_redis()
-    if r:
-        try:
-            r.setex(f"voiceintel:llm:{transcript_hash}", CACHE_TTL, payload_json)
-        except Exception as e:
-            logger.warning(f"Redis cache set failed ({e}).")
+    _analysis_cache[transcript_hash] = json.loads(json.dumps(serializable, default=str))
 
 
 def _hash_transcript(transcript: str) -> str:
@@ -109,27 +87,6 @@ except ImportError:
 # ─── LLM Call Function (with retry) ─────────────────────────
 
 FALLBACK_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
-
-
-def _call_gemini_fallback(system_prompt: str, user_prompt: str, json_mode: bool = True) -> str:
-    """Optional free-tier Gemini API fallback when Groq is unavailable or rate-limited."""
-    import requests
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-    )
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {"temperature": 0.1},
-    }
-    if json_mode:
-        payload["generationConfig"]["responseMimeType"] = "application/json"
-
-    resp = requests.post(url, json=payload, timeout=settings.LLM_TIMEOUT)
-    resp.raise_for_status()
-    data = resp.json()
-    return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
 @retry(
@@ -222,10 +179,6 @@ def _call_llm(
                 continue
             else:
                 raise e
-
-    if settings.GEMINI_API_KEY:
-        logger.warning("All Groq models failed; falling back to Gemini API.")
-        return _call_gemini_fallback(system_prompt, user_prompt, json_mode=json_mode)
 
     if last_error:
         raise last_error

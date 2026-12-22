@@ -15,7 +15,6 @@ from core.config import settings
 from core.logging_config import get_logger, setup_logging
 from database.connection import init_db
 from api.routes import router
-from api.webhook_routes import webhook_router
 from api.auth_routes import auth_router
 
 # Rate limiting
@@ -52,7 +51,7 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("API key authentication: DISABLED (open access)")
 
-    db_mode = "SQLite" if settings.USE_SQLITE else "PostgreSQL"
+    db_mode = "SQLite (local)"
     logger.info(f"Database: {db_mode}")
     logger.info(f"LLM Model: {settings.LLM_MODEL}")
     logger.info(f"LLM Model (fast): {settings.LLM_MODEL_FAST}")
@@ -92,7 +91,6 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Include routes
 app.include_router(router)
-app.include_router(webhook_router)
 app.include_router(auth_router)
 
 

@@ -14,11 +14,14 @@ client = TestClient(app)
 
 def _register_and_token(prefix: str, ip: str) -> tuple[str, str]:
     uname = f"{prefix}_{uuid.uuid4().hex[:8]}"
-    resp = client.post(
-        "/auth/register",
-        json={"username": uname, "password": "StrongPassword123!"},
-        headers={"X-Forwarded-For": ip},
-    )
+    app.state.limiter.enabled = False
+    try:
+        resp = client.post(
+            "/auth/register",
+            json={"username": uname, "password": "StrongPassword123!"},
+        )
+    finally:
+        app.state.limiter.enabled = True
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
     return data["user"]["user_id"], data["access_token"]
@@ -91,8 +94,12 @@ def test_cross_user_tenant_isolation():
 def test_voice_path_traversal_blocked():
     _, token = _register_and_token("voice", "10.0.0.103")
     headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "10.0.0.103"}
-    r = client.get("/audio-summary/somejob?voice=../../etc/passwd", headers=headers)
-    assert r.status_code == 400
+    app.state.limiter.enabled = False
+    try:
+        r = client.get("/audio-summary/somejob?voice=../../etc/passwd", headers=headers)
+        assert r.status_code == 400
+    finally:
+        app.state.limiter.enabled = True
     client.delete("/auth/me", headers=headers)
 
 
@@ -104,24 +111,12 @@ def test_upgrade_endpoint_removed():
     client.delete("/auth/me", headers=headers)
 
 
-def test_webhook_ssrf_blocked():
-    r = client.post(
-        "/webhook/upload-from-url",
-        json={"file_url": "http://127.0.0.1:8000/admin/metrics", "chat_id": "1"},
-        headers={"X-Forwarded-For": "10.0.0.105"},
-    )
-    assert r.status_code == 400
-    assert "Telegram" in r.json()["error"]
-
-
 def test_login_rate_limit_triggers_429():
-    ip = "10.0.0.200"
     statuses = []
     for _ in range(7):
         r = client.post(
             "/auth/login",
             json={"username": "nonexistent_rate_user", "password": "wrong"},
-            headers={"X-Forwarded-For": ip},
         )
         statuses.append(r.status_code)
     assert 429 in statuses
