@@ -566,8 +566,8 @@ function showError(msg) {
 }
 
 function resetUI() {
-    elements.heroSection.style.display = 'block';
-    elements.uploadCard.style.display = 'block';
+    elements.heroSection.style.display = '';
+    elements.uploadCard.style.display = '';
     elements.errorSection.style.display = 'none';
     elements.resultsSection.style.display = 'none';
     elements.pipelineSection.style.display = 'none';
